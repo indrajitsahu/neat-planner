@@ -47,10 +47,20 @@ async function quietly(fn: () => void | Promise<unknown>) {
   }
 }
 
+// Light/dark mode and colour theme belong to the person at the screen, not to the data being loaded
+const appearance = () => {
+  const { theme, palette } = usePlanner.getState().settings;
+  return { theme, palette };
+};
+const keepAppearance = (look: ReturnType<typeof appearance>) =>
+  usePlanner.setState((s) => ({ settings: { ...s.settings, ...look } }));
+
 const applySnapshot = (raw: string) =>
-  quietly(() => {
+  quietly(async () => {
+    const look = appearance();
     localStorage.setItem(STORAGE_KEY, raw);
-    return usePlanner.persist.rehydrate();
+    await usePlanner.persist.rehydrate();
+    keepAppearance(look);
   });
 
 async function upload() {
@@ -147,7 +157,9 @@ function signedOut() {
   if (!hadUser) return;
   for (const k of [OWNER_KEY, LOCAL_AT_KEY, PREVIEW_KEY]) localStorage.removeItem(k);
   // Replace memory too: any write before the reload would otherwise save the old data again
+  const look = appearance();
   usePlanner.setState({ ...createSeed(todayISO()) });
+  keepAppearance(look);
   window.location.href = "/";
 }
 
