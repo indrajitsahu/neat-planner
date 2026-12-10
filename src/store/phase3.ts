@@ -40,7 +40,9 @@ export interface Phase3Actions {
   toggleBillPaid: (id: string, month: string) => void;
   deleteBill: (id: string) => void;
   addIncome: (i: New<Income>) => void;
+  updateIncome: (id: string, patch: Partial<Income>) => void;
   deleteIncome: (id: string) => void;
+  clearMoney: () => void;
 
   // Notebook
   addPage: () => string;
@@ -128,7 +130,9 @@ export const phase3Actions = (set: SetState): Phase3Actions => ({
     })),
   deleteBill: (id) => set((s) => ({ bills: s.bills.filter((b) => b.id !== id) })),
   addIncome: (i) => set((s) => ({ incomes: [...s.incomes, { ...i, id: uid() }] })),
+  updateIncome: (id, patch) => set((s) => ({ incomes: s.incomes.map((i) => (i.id === id ? { ...i, ...patch } : i)) })),
   deleteIncome: (id) => set((s) => ({ incomes: s.incomes.filter((i) => i.id !== id) })),
+  clearMoney: () => set({ expenses: [], bills: [], incomes: [] }),
 
   addPage: () => {
     const id = uid();

@@ -23,6 +23,10 @@ export const guessCategory = (text: string, fallback: ExpenseCategory): ExpenseC
   return EXPENSE_CATEGORIES.find((c) => c.keywords.some((k) => t.includes(k)))?.key ?? fallback;
 };
 
+// Sums of decimal amounts drift (0.1 + 0.2); keep money at 2 decimals
+export const round2 = (n: number) => Math.round(n * 100) / 100;
+export const sum = (values: number[]) => round2(values.reduce((a, v) => a + v, 0));
+
 export const monthKey = (iso: ISODate) => iso.slice(0, 7);
 
 // Due date of a bill within a given month, clamped to the month's length

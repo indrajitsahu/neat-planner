@@ -136,3 +136,30 @@ textarea:focus-visible,
 select:focus-visible {
   outline: none;
 }
+
+/* Native date/time pickers: match the rounded inputs and theme colours */
+input[type="time"],
+input[type="date"] {
+  font-variant-numeric: tabular-nums;
+}
+input[type="time"]::-webkit-calendar-picker-indicator,
+input[type="date"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.55;
+  border-radius: 6px;
+  padding: 2px;
+  transition: opacity 0.15s, background-color 0.15s;
+}
+input[type="time"]::-webkit-calendar-picker-indicator:hover,
+input[type="date"]::-webkit-calendar-picker-indicator:hover {
+  opacity: 1;
+  background-color: var(--track);
+}
+.dark input[type="time"]::-webkit-calendar-picker-indicator,
+.dark input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: invert(1);
+}
+input[type="time"]::-webkit-datetime-edit-fields-wrapper,
+input[type="date"]::-webkit-datetime-edit-fields-wrapper {
+  padding: 0;
+}

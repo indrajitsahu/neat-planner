@@ -276,8 +276,9 @@ export function PageEditor({ pageId }: { pageId: string }) {
   const isOn = (k: string) => active.includes(k);
 
   return (
-    <div className="min-w-0 space-y-3">
-      <div className="glass sticky top-20 z-30 space-y-2 rounded-[22px] p-2 lg:top-24">
+    // Toolbar and paper share one card, split by a divider, so the pad never slides under the toolbar
+    <div className="glass min-w-0 rounded-[28px] p-2 sm:p-2.5">
+      <div className="relative z-10 space-y-2 border-b border-line px-0.5 pb-2.5">
         <div className="flex flex-wrap items-center gap-1">
           <ModeBtn on={mode === "type"} onClick={() => setMode("type")} icon={<Type size={15} />} label="Type" />
           <ModeBtn on={mode === "pencil"} onClick={() => setMode("pencil")} icon={<Pencil size={15} />} label="Pencil" />
@@ -416,7 +417,7 @@ export function PageEditor({ pageId }: { pageId: string }) {
       <div
         ref={paperRef}
         className={cn(
-          "relative overflow-hidden rounded-[28px] shadow-[var(--glass-shadow)] transition-colors duration-300",
+          "relative mt-2.5 overflow-hidden rounded-[22px] ring-1 ring-line transition-colors duration-300",
           darkPaper ? "bg-[#23262c] text-[#e9e7e2] [--paper-rule:rgba(255,255,255,0.07)]" : "bg-[#fbfaf7] text-[#1f1d1b] [--paper-rule:rgba(31,29,27,0.09)]",
         )}
       >

@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Plus } from "lucide-react";
+import { Check, ChevronDown, Plus } from "lucide-react";
 import { usePlanner } from "@/store";
 import { addDays, fmt, formatTime, todayISO, weekDays, weekRangeLabel } from "@/lib/date";
 import type { ISODate, Priority, WorkTask } from "@/lib/types";
@@ -35,6 +35,77 @@ const STATUSES: { value: Status; label: string }[] = [
   { value: "done", label: "Done" },
 ];
 const statusOf = (t: WorkTask): Status => (t.done ? "done" : t.inProgress ? "progress" : "todo");
+const STATUS_STYLE: Record<Status, { pill: string; dot: string }> = {
+  todo: { pill: "bg-track text-ink-soft", dot: "bg-ink-faint" },
+  progress: { pill: "bg-sky/20 text-sky", dot: "bg-sky" },
+  done: { pill: "bg-sage/20 text-sage", dot: "bg-sage" },
+};
+
+function StatusPill({ status, label, onChange }: { status: Status; label: string; onChange: (s: Status) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+
+  return (
+    <div ref={ref} className="relative shrink-0">
+      <button
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={`Status of ${label}: ${STATUSES.find((o) => o.value === status)!.label}`}
+        onClick={() => setOpen((o) => !o)}
+        className={cn(
+          "flex h-7 items-center gap-1 rounded-full border border-line px-2.5 text-[11px] font-medium shadow-sm transition hover:brightness-95 hover:shadow",
+          STATUS_STYLE[status].pill,
+        )}
+      >
+        {STATUSES.find((o) => o.value === status)!.label}
+        <ChevronDown size={12} className={cn("transition-transform", open && "rotate-180")} />
+      </button>
+      <AnimatePresence>
+        {open && (
+          <motion.ul
+            role="listbox"
+            initial={{ opacity: 0, scale: 0.95, y: -4 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95 }}
+            transition={{ duration: 0.12 }}
+            className="absolute right-0 top-9 z-40 min-w-36 rounded-2xl border border-line bg-canvas p-1 text-[13px] shadow-[var(--glass-shadow)]"
+          >
+            {STATUSES.map((o) => (
+              <li key={o.value}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={o.value === status}
+                  onClick={() => {
+                    onChange(o.value);
+                    setOpen(false);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left transition hover:bg-track"
+                >
+                  <span className={cn("size-2 rounded-full", STATUS_STYLE[o.value].dot)} />
+                  <span className="flex-1">{o.label}</span>
+                  {o.value === status && <Check size={13} className="text-ink-soft" />}
+                </button>
+              </li>
+            ))}
+          </motion.ul>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
 const priorityColor = (p: Priority) => PRIORITIES.find((x) => x.value === p)!.color;
 const sortTasks = (a: WorkTask, b: WorkTask) =>
   (a.time ?? "99").localeCompare(b.time ?? "99") || a.createdAt - b.createdAt;
@@ -256,24 +327,11 @@ export function TaskRow({ task, showDate, action }: { task: WorkTask; showDate?:
         )}
       </div>
       {action ?? (
-        <select
-          value={status}
-          aria-label={`Status of ${task.title}`}
-          onChange={(e) => {
-            const v = e.target.value as Status;
-            update(task.id, { done: v === "done", inProgress: v === "progress" });
-          }}
-          className={cn(
-            "h-7 shrink-0 cursor-pointer appearance-none rounded-full border-0 px-2.5 text-center text-[11px] font-medium outline-none",
-            status === "done" ? "bg-sage/20 text-sage" : status === "progress" ? "bg-sky/20 text-sky" : "bg-track text-ink-soft",
-          )}
-        >
-          {STATUSES.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
+        <StatusPill
+          status={status}
+          label={task.title}
+          onChange={(v) => update(task.id, { done: v === "done", inProgress: v === "progress" })}
+        />
       )}
       <RowMenu
         items={[

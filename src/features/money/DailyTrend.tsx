@@ -5,7 +5,7 @@ import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YA
 import { usePlanner } from "@/store";
 import { useCurrency } from "@/lib/fx";
 import { addDays, fmt, todayISO } from "@/lib/date";
-import { EXPENSE_CATEGORIES, billsInRange, categoryMeta } from "@/lib/money";
+import { EXPENSE_CATEGORIES, billsInRange, categoryMeta, round2, sum } from "@/lib/money";
 import type { ExpenseCategory, ISODate } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { inputCls } from "@/components/ui";
@@ -36,18 +36,18 @@ export function DailyTrend() {
     const add = (date: ISODate, cat: ExpenseCategory, amount: number) => {
       const day = days.get(date);
       if (!day || (category !== "all" && cat !== category)) return;
-      day.set(cat, (day.get(cat) ?? 0) + amount);
+      day.set(cat, round2((day.get(cat) ?? 0) + amount));
     };
     for (const e of expenses) add(e.date, e.category, e.amount);
     for (const o of billsInRange(bills, range)) add(o.due, o.bill.category, o.bill.amount);
     return [...days.entries()].map(([date, cats]) => {
       const top = [...cats.entries()].sort((a, b) => b[1] - a[1])[0];
-      const total = [...cats.values()].reduce((a, v) => a + v, 0);
+      const total = sum([...cats.values()]);
       return { date, total: toDisplay(total), base: total, top: top ? categoryMeta(top[0]).label : undefined };
     });
   }, [expenses, bills, range, category, toDisplay]);
 
-  const total = data.reduce((a, d) => a + d.base, 0);
+  const total = sum(data.map((d) => d.base));
   const peak = data.reduce((p, d) => (d.base > p.base ? d : p), data[0]);
   const compact = new Intl.NumberFormat(currency === "INR" ? "en-IN" : "en-US", { notation: "compact", maximumFractionDigits: 1 });
 

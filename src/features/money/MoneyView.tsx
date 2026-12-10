@@ -13,6 +13,8 @@ import {
   billsInRange,
   categoryMeta,
   monthKey,
+  round2,
+  sum,
   type Range,
 } from "@/lib/money";
 import type { ExpenseCategory, ISODate } from "@/lib/types";
@@ -42,19 +44,19 @@ function useMoney(range: Range) {
     const exp = expenses.filter((e) => inRange(e.date)).sort((a, b) => b.date.localeCompare(a.date));
     const inc = incomes.filter((i) => inRange(i.date)).sort((a, b) => b.date.localeCompare(a.date));
     const billOcc = billsInRange(bills, range);
-    const spending = exp.reduce((a, e) => a + e.amount, 0);
-    const billsTotal = billOcc.reduce((a, o) => a + o.bill.amount, 0);
-    const income = inc.reduce((a, i) => a + i.amount, 0);
+    const spending = sum(exp.map((e) => e.amount));
+    const billsTotal = sum(billOcc.map((o) => o.bill.amount));
+    const income = sum(inc.map((i) => i.amount));
     const bySource = new Map<string, number>();
-    for (const i of inc) bySource.set(i.source, (bySource.get(i.source) ?? 0) + i.amount);
+    for (const i of inc) bySource.set(i.source, round2((bySource.get(i.source) ?? 0) + i.amount));
     const byCategory = new Map<ExpenseCategory, number>();
-    for (const e of exp) byCategory.set(e.category, (byCategory.get(e.category) ?? 0) + e.amount);
-    for (const o of billOcc) byCategory.set(o.bill.category, (byCategory.get(o.bill.category) ?? 0) + o.bill.amount);
+    for (const e of exp) byCategory.set(e.category, round2((byCategory.get(e.category) ?? 0) + e.amount));
+    for (const o of billOcc) byCategory.set(o.bill.category, round2((byCategory.get(o.bill.category) ?? 0) + o.bill.amount));
     const categories = [...byCategory.entries()]
       .map(([key, amount]) => ({ ...categoryMeta(key), amount }))
       .sort((a, b) => b.amount - a.amount);
-    const spent = spending + billsTotal;
-    return { exp, inc, billOcc, spending, billsTotal, income, spent, left: income - spent, bySource, categories };
+    const spent = round2(spending + billsTotal);
+    return { exp, inc, billOcc, spending, billsTotal, income, spent, left: round2(income - spent), bySource, categories };
   }, [expenses, bills, incomes, range]);
 }
 
@@ -64,6 +66,7 @@ export function MoneyView() {
   const { money } = useCurrency();
   const [mode, setMode] = useState<"Month" | "Week">("Month");
   const [ioOpen, setIoOpen] = useState(false);
+  const clearMoney = usePlanner((s) => s.clearMoney);
   const today = todayISO();
 
   const range = useMemo<Range>(() => {
@@ -95,6 +98,17 @@ export function MoneyView() {
         >
           <FileSpreadsheet size={15} /> Import / Export
         </button>
+        <RowMenu
+          items={[
+            {
+              label: "Clear all money data",
+              danger: true,
+              onClick: () =>
+                window.confirm("Delete all expenses, bills and income (including the sample data)? Export first if you want a copy.") &&
+                clearMoney(),
+            },
+          ]}
+        />
       </div>
 
       <Overview m={m} mode={mode} money={money} />
@@ -384,10 +398,12 @@ function BillsCard({ m, money }: { m: M; money: Money }) {
 function IncomeCard({ range, m, money }: { range: Range; m: M; money: Money }) {
   const incomes = usePlanner((s) => s.incomes);
   const add = usePlanner((s) => s.addIncome);
+  const update = usePlanner((s) => s.updateIncome);
   const del = usePlanner((s) => s.deleteIncome);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const sources = [...new Set(incomes.map((i) => i.source))];
-  const { toBase } = useCurrency();
+  const { toBase, toDisplay } = useCurrency();
   const today = todayISO();
 
   return (
@@ -441,17 +457,61 @@ function IncomeCard({ range, m, money }: { range: Range; m: M; money: Money }) {
         </form>
       </Collapse>
       <ul>
-        {m.inc.map((i) => (
-          <li key={i.id} className="flex items-center gap-3 border-b border-line py-2.5 last:border-b-0">
-            <span className="max-w-24 shrink-0 truncate rounded-full bg-track px-2.5 py-1 text-[11px] font-medium text-ink-soft">{i.source}</span>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm">{i.label}</p>
-              <p className="text-xs text-ink-faint">{fmt(i.date, { weekday: "short", month: "short", day: "numeric" })}</p>
-            </div>
-            <span className="text-sm font-medium tabular-nums">{money(i.amount)}</span>
-            <RowMenu items={[{ label: "Delete", danger: true, onClick: () => del(i.id) }]} />
-          </li>
-        ))}
+        {m.inc.map((i) =>
+          editingId === i.id ? (
+            <li key={i.id} className="border-b border-line py-2.5 last:border-b-0">
+              <form
+                className="space-y-1.5"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const f = new FormData(e.currentTarget);
+                  const source = String(f.get("source")).trim();
+                  const amount = Number(f.get("amount"));
+                  if (source && amount > 0)
+                    update(i.id, {
+                      source,
+                      label: String(f.get("label")).trim() || "Income",
+                      amount: toBase(amount),
+                      date: String(f.get("date")) || i.date,
+                    });
+                  setEditingId(null);
+                }}
+              >
+                <div className="flex gap-1.5">
+                  <input name="source" list="income-sources" defaultValue={i.source} autoFocus aria-label="Source" className={cn(inputCls, "h-8")} />
+                  <input name="label" defaultValue={i.label} aria-label="Label" className={cn(inputCls, "h-8")} />
+                </div>
+                <div className="flex gap-1.5">
+                  <input name="amount" type="number" min="0" step="0.01" defaultValue={toDisplay(i.amount)} aria-label="Amount" className={cn(inputCls, "h-8")} />
+                  <input name="date" type="date" defaultValue={i.date} aria-label="Date" className={cn(inputCls, "h-8")} />
+                </div>
+                <div className="flex gap-1.5">
+                  <button type="submit" className="h-8 rounded-lg bg-inverse px-3 text-xs font-semibold text-on-inverse">
+                    Save
+                  </button>
+                  <button type="button" onClick={() => setEditingId(null)} className="h-8 px-2 text-xs text-ink-soft">
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            </li>
+          ) : (
+            <li key={i.id} className="flex items-center gap-3 border-b border-line py-2.5 last:border-b-0">
+              <span className="max-w-24 shrink-0 truncate rounded-full bg-track px-2.5 py-1 text-[11px] font-medium text-ink-soft">{i.source}</span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm">{i.label}</p>
+                <p className="text-xs text-ink-faint">{fmt(i.date, { weekday: "short", month: "short", day: "numeric" })}</p>
+              </div>
+              <span className="text-sm font-medium tabular-nums">{money(i.amount)}</span>
+              <RowMenu
+                items={[
+                  { label: "Edit", onClick: () => setEditingId(i.id) },
+                  { label: "Delete", danger: true, onClick: () => del(i.id) },
+                ]}
+              />
+            </li>
+          ),
+        )}
       </ul>
       {m.inc.length === 0 && <p className="text-sm text-ink-faint">No income in this period.</p>}
     </Card>

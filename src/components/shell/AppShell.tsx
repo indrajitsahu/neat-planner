@@ -21,10 +21,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [theme, palette, hydrated]);
 
   return (
-    <>
+    <div className="flex min-h-screen flex-col">
       <div className="canvas-blobs" />
       <TopNav />
-      <main className="mx-auto max-w-[1240px] px-3 pb-6 pt-5 sm:px-6 lg:pb-8">
+      <main className="mx-auto w-full max-w-[1240px] flex-1 px-3 pb-6 pt-5 sm:px-6 lg:pb-8">
         {hydrated ? (
           <motion.div
             key={pathname}
@@ -39,6 +39,6 @@ export function AppShell({ children }: { children: ReactNode }) {
         )}
       </main>
       <Footer />
-    </>
+    </div>
   );
 }

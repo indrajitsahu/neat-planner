@@ -59,9 +59,9 @@ export function MomentumChart() {
   }, [workouts]);
 
   return (
-    <Card>
+    <Card className="flex flex-col">
       <CardHeader title="Momentum" meta="Last 30 days" />
-      <div className="h-44">
+      <div className="min-h-44 flex-1">
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart data={data} margin={{ top: 6, right: 6, left: -18, bottom: 0 }}>
             <defs>
@@ -93,7 +93,9 @@ export function MomentumChart() {
           </AreaChart>
         </ResponsiveContainer>
       </div>
-      <p className="mt-2 text-xs text-ink-faint">Steps up on workout days, dips on missed ones. Rest days stay flat.</p>
+      <p className="mt-2 text-xs text-ink-faint">
+        From your logged workouts: +1 on a day with a done workout, -1 on a scheduled day you missed, flat on rest days and today until you tick it.
+      </p>
     </Card>
   );
 }

@@ -79,10 +79,12 @@ export function FitnessView() {
         <div className="space-y-4">
           <TodaysWorkouts date={date} onAdd={() => openAdd(date)} />
           <TrainingDays date={date} />
-          <WeeklyPlan date={date} />
         </div>
       </div>
-      <MomentumChart />
+      <div className="grid items-stretch gap-4 lg:grid-cols-[1fr_1.7fr]">
+        <WeeklyPlan date={date} />
+        <MomentumChart />
+      </div>
 
       <Modal open={draft.open} onClose={() => setDraft((d) => ({ ...d, open: false }))} title={draft.editing ? "Edit workout" : "Add workout"}>
         <WorkoutForm draft={draft} onDone={() => setDraft((d) => ({ ...d, open: false }))} />

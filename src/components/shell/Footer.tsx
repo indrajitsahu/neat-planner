@@ -1,10 +1,11 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
-import { Download, Palette as PaletteIcon, Search, Upload } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { Check, Download, Mail, Palette as PaletteIcon, Search, Upload, X } from "lucide-react";
 import { STORAGE_KEY, usePlanner } from "@/store";
 import { PALETTES, applyPalette, paletteById, type Palette } from "@/lib/themes";
-import { SOCIAL_LABELS, site } from "@/config/site";
+import { site } from "@/config/site";
 import { cn } from "@/lib/utils";
 import { Modal } from "@/components/ui";
 
@@ -14,22 +15,35 @@ export function Footer() {
   const [legal, setLegal] = useState<Legal | null>(null);
   const [themesOpen, setThemesOpen] = useState(false);
   const palette = paletteById(usePlanner((s) => s.settings.palette));
-  const links = Object.entries(site.links).filter(([, url]) => url) as [keyof typeof site.links, string][];
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!copied) return;
+    const t = window.setTimeout(() => setCopied(false), 5000);
+    return () => window.clearTimeout(t);
+  }, [copied]);
+
+  const copyEmail = async () => {
+    try {
+      await navigator.clipboard.writeText(site.email);
+    } catch {
+      // clipboard blocked: the toast still shows the address and a mailto link
+    }
+    setCopied(true);
+  };
 
   return (
-    <footer className="mx-auto max-w-[1240px] px-3 pb-28 sm:px-6 lg:pb-8">
+    <footer className="mx-auto w-full max-w-[1240px] px-3 pb-28 sm:px-6 lg:pb-8">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line pt-5 text-xs text-ink-soft">
-        {links.map(([key, url]) => (
-          <a
-            key={key}
-            href={url}
-            target={url.startsWith("mailto:") ? undefined : "_blank"}
-            rel="noopener noreferrer"
-            className="transition hover:text-ink"
-          >
-            {SOCIAL_LABELS[key]}
-          </a>
-        ))}
+        <button type="button" onClick={copyEmail} className="transition hover:text-ink">
+          Contact
+        </button>
+        <a href={site.github} target="_blank" rel="noopener noreferrer" className="transition hover:text-ink">
+          GitHub
+        </a>
+        <a href={site.instagram} target="_blank" rel="noopener noreferrer" className="transition hover:text-ink">
+          Instagram
+        </a>
         <span className="hidden h-3 w-px bg-line sm:block" />
         {(["Privacy", "Security", "Terms"] as const).map((l) => (
           <button key={l} type="button" onClick={() => setLegal(l)} className="transition hover:text-ink">
@@ -50,6 +64,33 @@ export function Footer() {
         {site.name} - your data stays in this browser.
       </p>
 
+      <AnimatePresence>
+        {copied && (
+          <motion.div
+            role="status"
+            initial={{ opacity: 0, y: -12, x: 12 }}
+            animate={{ opacity: 1, y: 0, x: 0 }}
+            exit={{ opacity: 0, y: -12 }}
+            className="fixed right-3 top-3 z-[60] w-[min(22rem,calc(100vw-1.5rem))] sm:right-6 sm:top-5"
+          >
+            <div className="flex items-start gap-3 rounded-2xl border border-line bg-canvas p-4 text-sm shadow-[var(--glass-shadow)]">
+              <span className="grid size-7 shrink-0 place-items-center rounded-full bg-sage/20 text-sage">
+                <Check size={15} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold">Email copied!</p>
+                <p className="mt-0.5 break-words text-ink-soft">You can reach out at {site.email}</p>
+                <a href={`mailto:${site.email}`} className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-inverse px-3 py-1.5 text-xs font-semibold text-on-inverse">
+                  <Mail size={12} /> Open mail app
+                </a>
+              </div>
+              <button type="button" aria-label="Dismiss" onClick={() => setCopied(false)} className="text-ink-faint hover:text-ink">
+                <X size={15} />
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <Modal open={legal !== null} onClose={() => setLegal(null)} title={legal ?? ""} width="max-w-lg">
         {legal && <LegalCopy kind={legal} />}
       </Modal>
@@ -95,9 +136,9 @@ function ThemePicker({ open, onClose }: { open: boolean; onClose: () => void }) 
   };
 
   return (
-    <Modal open={open} onClose={close} title="Theme" width="max-w-md" overlayClassName="bg-transparent backdrop-blur-none">
+    <Modal open={open} onClose={close} title="Theme" width="max-w-md !bg-canvas !backdrop-blur-none" overlayClassName="bg-transparent backdrop-blur-none">
       <div className="space-y-3">
-        <label className="flex items-center gap-2 rounded-xl border border-line bg-glass px-3">
+        <label className="flex items-center gap-2 rounded-xl border border-line bg-track px-3">
           <Search size={15} className="text-ink-faint" />
           <input
             autoFocus

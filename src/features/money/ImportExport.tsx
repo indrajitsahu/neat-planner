@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Download, Upload } from "lucide-react";
+import { Download, Upload, FileDown } from "lucide-react";
 import { usePlanner } from "@/store";
 import { EXPENSE_CATEGORIES, categoryMeta, guessCategory, type Range } from "@/lib/money";
 import { formatAmount, useCurrency } from "@/lib/fx";
@@ -145,6 +145,29 @@ function ImportPane({ onDone }: { onDone: () => void }) {
   }, [sheet, hasHeader, mapping, dateFormat, currency, fallback, serialToISO]);
   const valid_ = parsedRows.filter((r) => r.ok);
 
+  // A ready-to-fill workbook in exactly the format the importer auto-maps
+  const downloadDemo = async () => {
+    const XLSX = await import("xlsx");
+    const day = (n: number) => {
+      const d = new Date();
+      d.setDate(d.getDate() - n);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    };
+    const usd = currency === "USD";
+    const rows = [
+      { Date: day(6), Category: "Groceries", Amount: usd ? 24.5 : 1850, Note: "Weekly vegetables" },
+      { Date: day(5), Category: "Fuel / Gas", Amount: usd ? 30 : 2200, Note: "Petrol" },
+      { Date: day(3), Category: "Fun & entertainment", Amount: usd ? 12.99 : 799, Note: "Movie night" },
+      { Date: day(1), Category: "Bills & subscriptions", Amount: usd ? 9.99 : 649, Note: "Streaming" },
+    ];
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.json_to_sheet(rows, { header: ["Date", "Category", "Amount", "Note"] });
+    ws["!cols"] = [{ wch: 12 }, { wch: 22 }, { wch: 10 }, { wch: 28 }];
+    XLSX.utils.book_append_sheet(wb, ws, "Expenses");
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(EXPENSE_CATEGORIES.map((c) => ({ Category: c.label }))), "Categories");
+    XLSX.writeFile(wb, "neat-planner-expenses-template.xlsx");
+  };
+
   if (!sheet) {
     return (
       <div className="space-y-4">
@@ -155,6 +178,30 @@ function ImportPane({ onDone }: { onDone: () => void }) {
           <input type="file" accept=".xlsx,.xls,.csv,text/csv" className="sr-only" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
         </label>
         {error && <p className="text-sm text-danger">{error}</p>}
+        <div className="space-y-3 rounded-2xl bg-track/60 p-4 text-sm">
+          <p className="font-medium">Expected columns (first row = column names)</p>
+          <ul className="space-y-1 text-xs text-ink-soft">
+            <li>
+              <span className="font-semibold text-ink">Date</span> - 2026-12-01 or 01/12/2026
+            </li>
+            <li>
+              <span className="font-semibold text-ink">Category</span> - {EXPENSE_CATEGORIES.map((c) => c.label).join(", ")}
+            </li>
+            <li>
+              <span className="font-semibold text-ink">Amount</span> - a number in {currency}, e.g. 450 or 1299.50
+            </li>
+            <li>
+              <span className="font-semibold text-ink">Note</span> - optional description
+            </li>
+          </ul>
+          <button
+            type="button"
+            onClick={downloadDemo}
+            className="flex h-9 items-center gap-1.5 rounded-full bg-inverse px-3.5 text-[13px] font-semibold text-on-inverse"
+          >
+            <FileDown size={14} /> Download Demo Excel (.xlsx)
+          </button>
+        </div>
       </div>
     );
   }
