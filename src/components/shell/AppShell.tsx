@@ -6,6 +6,7 @@ import { motion } from "framer-motion";
 import { initPlannerStore, usePlanner } from "@/store";
 import { applyPalette } from "@/lib/themes";
 import { initSync } from "@/lib/sync";
+import { ViewModeBanner } from "./Account";
 import { TopNav } from "./TopNav";
 import { Footer } from "./Footer";
 
@@ -28,6 +29,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="flex min-h-screen flex-col">
       <div className="canvas-blobs" />
       <TopNav />
+      <ViewModeBanner />
       <main className="mx-auto w-full max-w-[1240px] flex-1 px-3 pb-6 pt-5 sm:px-6 lg:pb-8">
         {hydrated ? (
           <motion.div

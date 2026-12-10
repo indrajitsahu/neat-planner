@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Cloud, CloudOff, HardDrive, LoaderCircle, LogIn, LogOut, PenLine, UserRound } from "lucide-react";
 import { usePlanner } from "@/store";
-import { displayName, signOut, useSync, type SyncStatus } from "@/lib/sync";
+import { displayName, setViewMode, signOut, useSync, wipeAccountData, type SyncStatus } from "@/lib/sync";
 import { getSupabase } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import { Field, Modal, PrimaryButton, Segmented, inputCls } from "@/components/ui";
@@ -306,44 +306,115 @@ function ProfileTab({ onSignIn, onClose }: { onSignIn: () => void; onClose: () =
   );
 }
 
+const VIEW_OPTIONS = [
+  { value: "mine", label: "My Data" },
+  { value: "demo", label: "Demo Data" },
+  { value: "blank", label: "Blank" },
+] as const;
+
 function DataTab() {
   const user = useSync((s) => s.user);
+  const viewMode = useSync((s) => s.viewMode);
   const clearAll = usePlanner((s) => s.clearAllData);
   const loadDemo = usePlanner((s) => s.loadDemoData);
   const [done, setDone] = useState("");
-  const act = (fn: () => void, msg: string, confirmText?: string) => {
-    if (confirmText && !window.confirm(confirmText)) return;
-    fn();
-    setDone(msg);
-  };
+  const [confirming, setConfirming] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState("");
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(""), 4000);
+    return () => window.clearTimeout(t);
+  }, [toast]);
+
+  if (!user)
+    return (
+      <div className="space-y-3 text-sm">
+        <p className="text-ink-soft">As a guest your planner lives in this browser. Start blank to try the app empty, or bring the demo back.</p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={() => (clearAll(), setDone("Demo data cleared."))}
+            className="h-11 rounded-xl border border-line px-3 font-semibold transition hover:bg-track"
+          >
+            Clear Demo Data (Start Blank)
+          </button>
+          <button type="button" onClick={() => (loadDemo(), setDone("Demo data restored."))} className="h-11 rounded-xl bg-inverse px-3 font-semibold text-on-inverse">
+            Restore Demo Data
+          </button>
+        </div>
+        {done && <p className="text-xs text-sage">{done}</p>}
+      </div>
+    );
 
   return (
-    <div className="space-y-3 text-sm">
-      <p className="text-ink-soft">
-        {user
-          ? "Your planner is saved to your account and cached on this device."
-          : "As a guest your planner lives in this browser. Start blank or bring back the sample data."}
-      </p>
-      <div className="grid gap-2 sm:grid-cols-2">
-        <button
-          type="button"
-          onClick={() =>
-            act(clearAll, "Planner cleared.", user ? "Delete everything in your planner and start fresh? This also clears it in the cloud." : "Remove all sample data and start blank?")
-          }
-          className="h-11 rounded-xl border border-danger/40 px-3 font-semibold text-danger transition hover:bg-danger/10"
-        >
-          {user ? "Clear all data (start fresh)" : "Clear dummy data"}
-        </button>
-        <button
-          type="button"
-          onClick={() => act(loadDemo, "Demo data loaded.", "Replace your current planner with the demo data?")}
-          className="h-11 rounded-xl bg-inverse px-3 font-semibold text-on-inverse"
-        >
-          {user ? "Load demo data" : "Restore dummy data"}
-        </button>
-      </div>
-      {done && <p className="text-xs text-sage">{done}</p>}
-      <p className="text-xs text-ink-faint">Theme, currency and goals are kept either way. Download a backup from the footer&apos;s Privacy link first if you want a copy.</p>
+    <div className="space-y-5 text-sm">
+      <section className="space-y-2">
+        <h3 className="font-semibold">View mode</h3>
+        <p className="text-xs text-ink-soft">Preview the demo or an empty planner. Your saved data is untouched and sync is paused until you return to My Data.</p>
+        <Segmented value={VIEW_OPTIONS.find((o) => o.value === viewMode)!.label} options={VIEW_OPTIONS.map((o) => o.label)} onChange={(l) => setViewMode(VIEW_OPTIONS.find((o) => o.label === l)!.value)} />
+      </section>
+
+      <section className="space-y-2 rounded-2xl border border-danger/40 p-3">
+        <h3 className="font-semibold text-danger">Danger zone</h3>
+        <p className="text-xs text-ink-soft">Permanently deletes everything in your planner, in the cloud and on this device.</p>
+        {!confirming ? (
+          <button type="button" onClick={() => setConfirming(true)} className="h-10 w-full rounded-xl border border-danger/40 px-3 font-semibold text-danger transition hover:bg-danger/10">
+            Clear All Data (Start Fresh)
+          </button>
+        ) : (
+          <div className="space-y-2">
+            <label className="block text-xs text-ink-soft">
+              Type <b className="text-danger">DANGER</b> to confirm
+              <input value={typed} onChange={(e) => setTyped(e.target.value)} autoFocus aria-label="Type DANGER to confirm" className={cn(inputCls, "mt-1.5")} />
+            </label>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => (setConfirming(false), setTyped(""))} className="h-10 flex-1 rounded-xl border border-line font-medium hover:bg-track">
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={typed !== "DANGER" || busy}
+                onClick={async () => {
+                  setBusy(true);
+                  const ok = await wipeAccountData();
+                  setBusy(false);
+                  setConfirming(false);
+                  setTyped("");
+                  setToast(ok ? "All planner data deleted. You're starting fresh." : "Cleared on this device. It will sync when you're back online.");
+                }}
+                className="h-10 flex-1 rounded-xl bg-danger font-semibold text-white transition disabled:opacity-40"
+              >
+                {busy ? "Deleting..." : "Confirm Permanent Delete"}
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {toast && (
+        <div role="status" className="fixed right-3 top-3 z-[90] w-[min(22rem,calc(100vw-1.5rem))] rounded-2xl border border-line bg-canvas p-4 text-sm shadow-[var(--glass-shadow)] sm:right-6 sm:top-5">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Shown across the app while a signed-in user previews demo or blank data
+export function ViewModeBanner() {
+  const viewMode = useSync((s) => s.viewMode);
+  if (viewMode === "mine") return null;
+  return (
+    <div className="mx-auto mt-3 flex w-fit max-w-[calc(100%-1.5rem)] flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-full border border-accent/40 bg-accent/10 px-4 py-1.5 text-center text-xs">
+      <span>
+        Viewing {viewMode === "demo" ? "Demo Data" : "a Blank planner"} <span className="text-ink-soft">(sync paused)</span>
+      </span>
+      <button type="button" onClick={() => setViewMode("mine")} className="font-semibold underline underline-offset-2">
+        Return to My Data
+      </button>
     </div>
   );
 }

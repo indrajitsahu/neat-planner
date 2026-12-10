@@ -3,54 +3,61 @@
 import { create } from "zustand";
 import type { User } from "@supabase/supabase-js";
 import { STORAGE_KEY, usePlanner } from "@/store";
+import { getSupabase } from "./supabase/client";
 import { createSeed } from "./seed";
 import { todayISO } from "./date";
-import { getSupabase } from "./supabase/client";
 
 // localStorage is always the live cache. When signed in, the cache is mirrored to
-// public.planner_state (one row per user). These keys track whose data is cached.
+// public.planner_state (one row per user). Guest data is never uploaded to an account.
 const OWNER_KEY = "neat-owner"; // user id the cache belongs to, "" for guest
-const GUEST_KEY = "neat-guest"; // guest data stashed while a user is signed in
 const LOCAL_AT_KEY = "neat-local-at"; // ms of the last local change
+const PREVIEW_KEY = "neat-preview"; // set while the cache holds demo/blank preview data, not the user's own
 const TABLE = "planner_state";
 const DEBOUNCE = 1500;
 
 export type SyncStatus = "local" | "syncing" | "synced" | "offline";
+// "demo" and "blank" are temporary previews: cloud writes stay paused until back on "mine"
+export type ViewMode = "mine" | "demo" | "blank";
 
-export const useSync = create<{ user: User | null; status: SyncStatus; enabled: boolean }>(() => ({
+export const useSync = create<{ user: User | null; status: SyncStatus; enabled: boolean; viewMode: ViewMode }>(() => ({
   user: null,
   status: "local",
   enabled: false,
+  viewMode: "mine",
 }));
 
 let applyingRemote = false;
 let activeUserId: string | null = null;
+let loaded = false; // this user's own data is in the store, so it is safe to upload
 let timer: number | undefined;
 let pending = false;
+let realSnapshot: string | null = null; // the user's data, kept while previewing
 
 const readCache = () => localStorage.getItem(STORAGE_KEY);
 const localAt = () => Number(localStorage.getItem(LOCAL_AT_KEY) || 0);
+const canWrite = () => Boolean(activeUserId && loaded && useSync.getState().viewMode === "mine");
 
-// Replace the in-memory store with a saved snapshot ({state, version}) without counting it as a local edit
-async function applySnapshot(raw: string | null) {
+// Change the store without it counting as a local edit
+async function quietly(fn: () => void | Promise<unknown>) {
   applyingRemote = true;
   try {
-    if (raw) {
-      localStorage.setItem(STORAGE_KEY, raw);
-      await usePlanner.persist.rehydrate();
-    } else {
-      usePlanner.setState({ ...createSeed(todayISO()) });
-    }
+    await fn();
   } finally {
     applyingRemote = false;
   }
 }
 
+const applySnapshot = (raw: string) =>
+  quietly(() => {
+    localStorage.setItem(STORAGE_KEY, raw);
+    return usePlanner.persist.rehydrate();
+  });
+
 async function upload() {
   const sb = getSupabase();
   const userId = activeUserId;
-  if (!sb || !userId) return;
   window.clearTimeout(timer);
+  if (!sb || !userId || !canWrite()) return;
   pending = false;
   if (!navigator.onLine) {
     pending = true;
@@ -63,45 +70,63 @@ async function upload() {
     updated_at: new Date(localAt() || Date.now()).toISOString(),
   });
   if (activeUserId !== userId) return;
-  if (error) {
-    pending = true;
-    useSync.setState({ status: "offline" });
-  } else {
-    useSync.setState({ status: "synced" });
-  }
+  if (error) pending = true;
+  useSync.setState({ status: error ? "offline" : "synced" });
 }
 
+const fetchRow = (userId: string) => getSupabase()!.from(TABLE).select("data, updated_at").eq("user_id", userId).maybeSingle();
+
 async function signedIn(user: User) {
-  const sb = getSupabase()!;
   useSync.setState({ user });
   if (activeUserId === user.id) return;
   activeUserId = user.id;
-  useSync.setState({ status: "syncing" });
+  loaded = false;
+  useSync.setState({ status: "syncing", viewMode: "mine" });
+  await loadUser(user.id);
+}
 
+async function loadUser(userId: string) {
   const owner = localStorage.getItem(OWNER_KEY) ?? "";
-  const { data: row, error } = await sb.from(TABLE).select("data, updated_at").eq("user_id", user.id).maybeSingle();
-  if (activeUserId !== user.id) return;
-  if (error) {
-    // Table missing or network down: keep working locally and retry on reconnect
-    pending = owner === user.id;
-    return useSync.setState({ status: "offline" });
-  }
+  const { data: row, error } = await fetchRow(userId);
+  if (activeUserId !== userId) return;
 
-  if (owner !== user.id) {
-    if (owner === "") localStorage.setItem(GUEST_KEY, readCache() ?? "");
-    // Cache held another account's data: never carry it over
-    else await applySnapshot(localStorage.getItem(GUEST_KEY) || null);
-    localStorage.setItem(OWNER_KEY, user.id);
+  if (owner !== userId) {
+    // Guest or another account's data is on screen: replace it before anything can sync
+    if (error) {
+      await quietly(() => usePlanner.getState().clearAllData());
+      return useSync.setState({ status: "offline" });
+    }
+    localStorage.setItem(OWNER_KEY, userId);
+    loaded = true;
     if (row) {
       await applySnapshot(JSON.stringify(row.data));
       localStorage.setItem(LOCAL_AT_KEY, String(Date.parse(row.updated_at)));
       return useSync.setState({ status: "synced" });
     }
-    // First sign-in: the current local planner becomes this account's data
+    // Brand-new account: start with an empty planner
+    await quietly(() => usePlanner.getState().clearAllData());
+    localStorage.setItem(LOCAL_AT_KEY, String(Date.now()));
     return upload();
   }
 
-  // Cache already belongs to this user: newer side wins
+  // A reload mid-preview leaves preview data in the cache: only the cloud copy may replace it
+  if (localStorage.getItem(PREVIEW_KEY)) {
+    if (error) return useSync.setState({ status: "offline" });
+    localStorage.removeItem(PREVIEW_KEY);
+    loaded = true;
+    if (row) {
+      await applySnapshot(JSON.stringify(row.data));
+      localStorage.setItem(LOCAL_AT_KEY, String(Date.parse(row.updated_at)));
+    } else await quietly(() => usePlanner.getState().clearAllData());
+    return useSync.setState({ status: "synced" });
+  }
+
+  // The cache is already this user's: the newer side wins
+  loaded = true;
+  if (error) {
+    pending = true;
+    return useSync.setState({ status: "offline" });
+  }
   if (row && Date.parse(row.updated_at) >= localAt()) {
     await applySnapshot(JSON.stringify(row.data));
     localStorage.setItem(LOCAL_AT_KEY, String(Date.parse(row.updated_at)));
@@ -110,16 +135,20 @@ async function signedIn(user: User) {
   return upload();
 }
 
-async function signedOut() {
-  useSync.setState({ user: null, status: "local" });
-  activeUserId = null;
+// Leaving an account wipes every trace of its data and reloads into fresh guest demo data
+function signedOut() {
+  const hadUser = Boolean(localStorage.getItem(OWNER_KEY));
   window.clearTimeout(timer);
+  activeUserId = null;
+  loaded = false;
   pending = false;
-  if (localStorage.getItem(OWNER_KEY)) {
-    await applySnapshot(localStorage.getItem(GUEST_KEY) || null);
-    localStorage.setItem(OWNER_KEY, "");
-    localStorage.removeItem(GUEST_KEY);
-  }
+  realSnapshot = null;
+  useSync.setState({ user: null, status: "local", viewMode: "mine" });
+  if (!hadUser) return;
+  for (const k of [OWNER_KEY, LOCAL_AT_KEY, PREVIEW_KEY]) localStorage.removeItem(k);
+  // Replace memory too: any write before the reload would otherwise save the old data again
+  usePlanner.setState({ ...createSeed(todayISO()) });
+  window.location.href = "/";
 }
 
 // Call once on the client after the planner store is initialised.
@@ -132,7 +161,7 @@ export function initSync() {
     const changed = (Object.keys(s) as (keyof typeof s)[]).some(
       (k) => k !== "selectedDate" && k !== "hydrated" && typeof s[k] !== "function" && s[k] !== prev[k],
     );
-    if (!changed) return;
+    if (!changed || (activeUserId && !canWrite())) return;
     localStorage.setItem(LOCAL_AT_KEY, String(Date.now()));
     if (!activeUserId) return;
     pending = true;
@@ -149,7 +178,10 @@ export function initSync() {
   });
   // Confirm the cookie session with the server on load (covers returning from the OAuth callback)
   sb.auth.getUser().then(({ data: u }) => u.user && signedIn(u.user));
-  const onOnline = () => pending && upload();
+  const onOnline = () => {
+    if (activeUserId && !loaded) loadUser(activeUserId);
+    else if (pending) upload();
+  };
   window.addEventListener("online", onOnline);
   window.addEventListener("offline", () => activeUserId && useSync.setState({ status: "offline" }));
 
@@ -161,8 +193,44 @@ export function initSync() {
 }
 
 export async function signOut() {
+  // Save the last edits first so nothing typed just before logging out is lost
   if (pending) await upload();
+  window.clearTimeout(timer);
   await getSupabase()?.auth.signOut();
+}
+
+// Preview demo or blank data while signed in. Real data is saved first and restored on return.
+export async function setViewMode(mode: ViewMode) {
+  const current = useSync.getState().viewMode;
+  if (mode === current || !activeUserId) return;
+  if (current === "mine") {
+    if (pending) await upload();
+    window.clearTimeout(timer);
+    realSnapshot = readCache();
+  }
+  localStorage.setItem(PREVIEW_KEY, "1");
+  useSync.setState({ viewMode: mode });
+  if (mode === "demo") return quietly(() => usePlanner.getState().loadDemoData());
+  if (mode === "blank") return quietly(() => usePlanner.getState().clearAllData());
+
+  // Back to the user's own data: the cloud copy if reachable, else what was on screen before
+  localStorage.removeItem(PREVIEW_KEY);
+  const { data: row } = await fetchRow(activeUserId);
+  const raw = row ? JSON.stringify(row.data) : realSnapshot;
+  realSnapshot = null;
+  if (raw) await applySnapshot(raw);
+  useSync.setState({ status: row ? "synced" : "offline" });
+}
+
+// Danger zone: replace the user's saved planner (cloud and cache) with an empty one
+export async function wipeAccountData() {
+  realSnapshot = null;
+  localStorage.removeItem(PREVIEW_KEY);
+  useSync.setState({ viewMode: "mine" });
+  await quietly(() => usePlanner.getState().clearAllData());
+  localStorage.setItem(LOCAL_AT_KEY, String(Date.now()));
+  await upload();
+  return useSync.getState().status === "synced";
 }
 
 export const displayName = (user: User | null) =>
