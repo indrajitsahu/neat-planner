@@ -1,0 +1,295 @@
+"use client";
+
+import { create } from "zustand";
+import { persist, createJSONStorage } from "zustand/middleware";
+import { createPhase3Seed, createSeed } from "@/lib/seed";
+import { RESTOCK_LIST_ID, phase3Actions, type Phase3Actions } from "./phase3";
+import { todayISO } from "@/lib/date";
+import { uid } from "@/lib/utils";
+import type {
+  CalendarEvent,
+  Currency,
+  DayMeta,
+  ISODate,
+  MoodLog,
+  PlannerData,
+  ScheduleBlock,
+  SelfCareSection,
+  SelfCareStep,
+  StepStatus,
+  Theme,
+  Tracker,
+  Workout,
+  WorkoutType,
+  WorkTask,
+} from "@/lib/types";
+
+export const STORAGE_KEY = "planner-pebble";
+const SCHEMA_VERSION = 3;
+
+interface UIState {
+  selectedDate: ISODate;
+  hydrated: boolean;
+}
+
+type New<T> = Omit<T, "id">;
+
+interface Actions {
+  setSelectedDate: (date: ISODate) => void;
+  setTheme: (theme: Theme) => void;
+  setCurrency: (currency: Currency) => void;
+  setDayMeta: (date: ISODate, patch: Partial<DayMeta>) => void;
+
+  // Work
+  addTask: (task: Omit<WorkTask, "id" | "createdAt" | "done">) => void;
+  updateTask: (id: string, patch: Partial<WorkTask>) => void;
+  toggleTask: (id: string) => void;
+  copyTask: (id: string, date: ISODate) => void;
+  moveTasks: (ids: string[], date: ISODate) => void;
+  deleteTask: (id: string) => void;
+
+  // Calendar
+  addEvent: (event: New<CalendarEvent>) => void;
+  updateEvent: (id: string, patch: Partial<CalendarEvent>) => void;
+  deleteEvent: (id: string) => void;
+
+  // Fitness
+  addWorkout: (w: New<Workout>) => void;
+  updateWorkout: (id: string, patch: Partial<Workout>) => void;
+  toggleWorkout: (id: string) => void;
+  deleteWorkout: (id: string) => void;
+  addWorkoutType: (t: New<WorkoutType>) => void;
+  updateWorkoutType: (id: string, patch: Partial<WorkoutType>) => void;
+  deleteWorkoutType: (id: string) => void;
+  setFitnessGoal: (n: number) => void;
+  setSteps: (date: ISODate, n: number | undefined) => void;
+
+  // Self-care
+  cycleStep: (date: ISODate, stepId: string) => void;
+  addSection: (s: New<SelfCareSection>) => void;
+  updateSection: (id: string, patch: Partial<SelfCareSection>) => void;
+  deleteSection: (id: string) => void;
+  addStep: (s: New<SelfCareStep>) => void;
+  updateStep: (id: string, patch: Partial<SelfCareStep>) => void;
+  deleteStep: (id: string) => void;
+  reorderSteps: (sectionId: string, ids: string[]) => void;
+  toggleToBuy: (stepId: string) => void;
+
+  // Today
+  toggleScheduleBlock: (date: ISODate, id: string) => void;
+  addScheduleBlock: (block: New<ScheduleBlock>) => void;
+  removeScheduleBlock: (id: string) => void;
+  setTrackerValue: (date: ISODate, id: string, value: number) => void;
+  addTracker: (tracker: New<Tracker>) => void;
+  removeTracker: (id: string) => void;
+  addReminder: (text: string, date: ISODate) => void;
+  toggleReminder: (id: string, date: ISODate) => void;
+  removeReminder: (id: string) => void;
+  setWater: (date: ISODate, n: number) => void;
+  setWaterGoal: (n: number) => void;
+  setEnergy: (date: ISODate, n: number | undefined) => void;
+  addMood: (date: ISODate, log: New<MoodLog>) => void;
+  updateMood: (date: ISODate, id: string, patch: Partial<MoodLog>) => void;
+  deleteMood: (date: ISODate, id: string) => void;
+
+  resetData: () => void;
+}
+
+export type PlannerStore = PlannerData & UIState & Actions & Phase3Actions;
+
+const patchById = <T extends { id: string }>(arr: T[], id: string, patch: Partial<T>) =>
+  arr.map((x) => (x.id === id ? { ...x, ...patch } : x));
+
+const setKey = <V>(rec: Record<string, V>, key: string, value: V | undefined) => {
+  const next = { ...rec };
+  if (value === undefined) delete next[key];
+  else next[key] = value;
+  return next;
+};
+
+export const usePlanner = create<PlannerStore>()(
+  persist(
+    (set) => ({
+      ...createSeed(todayISO()),
+      selectedDate: todayISO(),
+      hydrated: false,
+
+      setSelectedDate: (selectedDate) => set({ selectedDate }),
+      setTheme: (theme) => set((s) => ({ settings: { ...s.settings, theme } })),
+      setCurrency: (currency) => set((s) => ({ settings: { ...s.settings, currency } })),
+      setDayMeta: (date, patch) =>
+        set((s) => ({ dayMeta: { ...s.dayMeta, [date]: { ...s.dayMeta[date], ...patch } } })),
+
+      addTask: (task) =>
+        set((s) => ({ tasks: [...s.tasks, { ...task, id: uid(), done: false, createdAt: Date.now() }] })),
+      updateTask: (id, patch) => set((s) => ({ tasks: patchById(s.tasks, id, patch) })),
+      toggleTask: (id) =>
+        set((s) => ({ tasks: s.tasks.map((t) => (t.id === id ? { ...t, done: !t.done } : t)) })),
+      copyTask: (id, date) =>
+        set((s) => {
+          const t = s.tasks.find((x) => x.id === id);
+          return t ? { tasks: [...s.tasks, { ...t, id: uid(), date, done: false, createdAt: Date.now() }] } : {};
+        }),
+      moveTasks: (ids, date) =>
+        set((s) => ({ tasks: s.tasks.map((t) => (ids.includes(t.id) ? { ...t, date } : t)) })),
+      deleteTask: (id) => set((s) => ({ tasks: s.tasks.filter((t) => t.id !== id) })),
+
+      addEvent: (e) => set((s) => ({ events: [...s.events, { ...e, id: uid() }] })),
+      updateEvent: (id, patch) => set((s) => ({ events: patchById(s.events, id, patch) })),
+      deleteEvent: (id) => set((s) => ({ events: s.events.filter((e) => e.id !== id) })),
+
+      addWorkout: (w) => set((s) => ({ workouts: [...s.workouts, { ...w, id: uid() }] })),
+      updateWorkout: (id, patch) => set((s) => ({ workouts: patchById(s.workouts, id, patch) })),
+      toggleWorkout: (id) =>
+        set((s) => ({
+          workouts: s.workouts.map((w) => (w.id === id ? { ...w, done: !w.done } : w)),
+        })),
+      deleteWorkout: (id) => set((s) => ({ workouts: s.workouts.filter((w) => w.id !== id) })),
+      addWorkoutType: (t) => set((s) => ({ workoutTypes: [...s.workoutTypes, { ...t, id: uid() }] })),
+      updateWorkoutType: (id, patch) => set((s) => ({ workoutTypes: patchById(s.workoutTypes, id, patch) })),
+      deleteWorkoutType: (id) =>
+        set((s) => ({
+          workoutTypes: s.workoutTypes.filter((t) => t.id !== id),
+          workouts: s.workouts.filter((w) => w.typeId !== id),
+        })),
+      setFitnessGoal: (n) =>
+        set((s) => ({ settings: { ...s.settings, fitnessWeeklyGoal: Math.min(14, Math.max(1, n)) } })),
+      setSteps: (date, n) => set((s) => ({ stepsLog: setKey(s.stepsLog, date, n) })),
+
+      // empty -> done -> skipped -> empty
+      cycleStep: (date, stepId) =>
+        set((s) => {
+          const cur = s.selfCareLog[date]?.[stepId];
+          const value: StepStatus | undefined =
+            cur === undefined ? "done" : cur === "done" ? "skipped" : undefined;
+          return { selfCareLog: { ...s.selfCareLog, [date]: setKey(s.selfCareLog[date] ?? {}, stepId, value) } };
+        }),
+      addSection: (sec) => set((s) => ({ selfCareSections: [...s.selfCareSections, { ...sec, id: uid() }] })),
+      updateSection: (id, patch) => set((s) => ({ selfCareSections: patchById(s.selfCareSections, id, patch) })),
+      deleteSection: (id) =>
+        set((s) => ({
+          selfCareSections: s.selfCareSections.filter((x) => x.id !== id),
+          selfCareSteps: s.selfCareSteps.filter((x) => x.sectionId !== id),
+        })),
+      addStep: (step) => set((s) => ({ selfCareSteps: [...s.selfCareSteps, { ...step, id: uid() }] })),
+      updateStep: (id, patch) => set((s) => ({ selfCareSteps: patchById(s.selfCareSteps, id, patch) })),
+      deleteStep: (id) => set((s) => ({ selfCareSteps: s.selfCareSteps.filter((x) => x.id !== id) })),
+      reorderSteps: (sectionId, ids) =>
+        set((s) => {
+          const byId = new Map(s.selfCareSteps.map((x) => [x.id, x]));
+          return {
+            selfCareSteps: [
+              ...s.selfCareSteps.filter((x) => x.sectionId !== sectionId),
+              ...ids.map((id) => byId.get(id)!).filter(Boolean),
+            ],
+          };
+        }),
+      // "To buy" steps are mirrored as items on a Groceries list
+      toggleToBuy: (stepId) =>
+        set((s) => {
+          const step = s.selfCareSteps.find((x) => x.id === stepId);
+          if (!step) return {};
+          const toBuy = !step.toBuy;
+          const hasList = s.groceryLists.some((l) => l.id === RESTOCK_LIST_ID);
+          const groceryLists = hasList
+            ? s.groceryLists
+            : [...s.groceryLists, { id: RESTOCK_LIST_ID, title: "Self-care restock", date: s.selectedDate }];
+          const sameItem = (i: { listId: string; name: string; got: boolean }) =>
+            i.listId === RESTOCK_LIST_ID && i.name === step.product && !i.got;
+          const groceryItems = toBuy
+            ? s.groceryItems.some(sameItem)
+              ? s.groceryItems
+              : [...s.groceryItems, { id: uid(), listId: RESTOCK_LIST_ID, name: step.product, got: false }]
+            : s.groceryItems.filter((i) => !sameItem(i));
+          return { selfCareSteps: patchById(s.selfCareSteps, stepId, { toBuy }), groceryLists, groceryItems };
+        }),
+
+      toggleScheduleBlock: (date, id) =>
+        set((s) => {
+          const done = s.scheduleLog[date] ?? [];
+          const next = done.includes(id) ? done.filter((x) => x !== id) : [...done, id];
+          return { scheduleLog: { ...s.scheduleLog, [date]: next } };
+        }),
+      addScheduleBlock: (block) => set((s) => ({ schedule: [...s.schedule, { ...block, id: uid() }] })),
+      removeScheduleBlock: (id) => set((s) => ({ schedule: s.schedule.filter((b) => b.id !== id) })),
+
+      setTrackerValue: (date, id, value) =>
+        set((s) => ({
+          trackerLog: { ...s.trackerLog, [date]: { ...s.trackerLog[date], [id]: Math.max(0, value) } },
+        })),
+      addTracker: (tracker) => set((s) => ({ trackers: [...s.trackers, { ...tracker, id: uid() }] })),
+      removeTracker: (id) => set((s) => ({ trackers: s.trackers.filter((t) => t.id !== id) })),
+
+      addReminder: (text, date) =>
+        set((s) => ({ reminders: [...s.reminders, { id: uid(), text, createdOn: date }] })),
+      toggleReminder: (id, date) =>
+        set((s) => ({
+          reminders: s.reminders.map((r) => (r.id === id ? { ...r, doneOn: r.doneOn ? undefined : date } : r)),
+        })),
+      removeReminder: (id) => set((s) => ({ reminders: s.reminders.filter((r) => r.id !== id) })),
+
+      setWater: (date, n) => set((s) => ({ waterLog: { ...s.waterLog, [date]: Math.max(0, n) } })),
+      setWaterGoal: (n) => set((s) => ({ settings: { ...s.settings, waterGoal: Math.min(20, Math.max(1, n)) } })),
+      setEnergy: (date, n) => set((s) => ({ energyLog: setKey(s.energyLog, date, n) })),
+      addMood: (date, log) =>
+        set((s) => ({ moodLogs: { ...s.moodLogs, [date]: [...(s.moodLogs[date] ?? []), { ...log, id: uid() }] } })),
+      updateMood: (date, id, patch) =>
+        set((s) => ({ moodLogs: { ...s.moodLogs, [date]: patchById(s.moodLogs[date] ?? [], id, patch) } })),
+      deleteMood: (date, id) =>
+        set((s) => ({
+          moodLogs: { ...s.moodLogs, [date]: (s.moodLogs[date] ?? []).filter((m) => m.id !== id) },
+        })),
+
+      resetData: () => set({ ...createSeed(todayISO()) }),
+
+      ...phase3Actions(set),
+    }),
+    {
+      name: STORAGE_KEY,
+      version: SCHEMA_VERSION,
+      storage: createJSONStorage(() => localStorage),
+      skipHydration: true,
+      partialize: (s) => {
+        const { selectedDate: _d, hydrated: _h, ...rest } = s;
+        return Object.fromEntries(
+          Object.entries(rest).filter(([, v]) => typeof v !== "function"),
+        ) as unknown as PlannerData;
+      },
+      migrate: (persisted, version) => {
+        const seed = createSeed(todayISO());
+        const old = persisted as Partial<PlannerData>;
+        const s: PlannerData = { ...seed, ...old, settings: { ...seed.settings, ...old.settings } };
+        if (version < 2) {
+          // v1 kept water as a counter tracker; v2 has a dedicated water log
+          s.waterLog = Object.fromEntries(
+            Object.entries(s.trackerLog).map(([date, v]) => [date, v.water ?? 0]),
+          );
+          s.trackers = s.trackers.filter((t) => t.id !== "water");
+          s.energyLog = old.energyLog ?? {};
+          s.stepsLog = old.stepsLog ?? {};
+          s.moodLogs = old.moodLogs ?? seed.moodLogs;
+        }
+        if (version < 3) {
+          // Phase 3 collections were empty placeholders before; fill any still empty with samples
+          const p3 = createPhase3Seed(todayISO());
+          for (const key of Object.keys(p3) as (keyof typeof p3)[]) {
+            if (!old[key]?.length) (s as unknown as Record<string, unknown>)[key] = p3[key];
+          }        }
+        return s;
+      },
+      onRehydrateStorage: () => () => {
+        usePlanner.setState({ hydrated: true });
+      },
+    },
+  ),
+);
+
+// Call once on the client: loads localStorage and keeps other tabs in sync.
+export function initPlannerStore() {
+  usePlanner.persist.rehydrate();
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === STORAGE_KEY) usePlanner.persist.rehydrate();
+  };
+  window.addEventListener("storage", onStorage);
+  return () => window.removeEventListener("storage", onStorage);
+}
