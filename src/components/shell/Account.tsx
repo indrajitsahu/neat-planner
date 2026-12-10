@@ -1,0 +1,360 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Cloud, CloudOff, HardDrive, LoaderCircle, LogIn, LogOut, PenLine, UserRound } from "lucide-react";
+import { usePlanner } from "@/store";
+import { displayName, signOut, useSync, type SyncStatus } from "@/lib/sync";
+import { getSupabase } from "@/lib/supabase/client";
+import { cn } from "@/lib/utils";
+import { Field, Modal, PrimaryButton, Segmented, inputCls } from "@/components/ui";
+
+const BADGE: Record<SyncStatus, { label: string; icon: typeof Cloud; title: string }> = {
+  local: { label: "Local", icon: HardDrive, title: "Saved on this device. Sign in to sync." },
+  syncing: { label: "Syncing...", icon: LoaderCircle, title: "Saving to your account" },
+  synced: { label: "Synced", icon: Cloud, title: "All changes saved to your account" },
+  offline: { label: "Offline", icon: CloudOff, title: "Saved on this device. Will sync when back online." },
+};
+
+export function SyncBadge() {
+  const status = useSync((s) => s.status);
+  const hasDraft = usePlanner((s) => Object.keys(s.drafts).length > 0);
+  const b = BADGE[status];
+  return (
+    <span className="hidden items-center gap-2 px-1 text-xs text-ink-faint sm:flex">
+      {hasDraft && (
+        <span title="Unfinished input saved as a draft" className="flex items-center text-accent">
+          <PenLine size={13} />
+        </span>
+      )}
+      <span title={b.title} className={cn("flex items-center gap-1.5", status === "offline" && "text-danger")}>
+        <b.icon size={13} className={cn(status === "syncing" && "animate-spin")} /> {b.label}
+      </span>
+    </span>
+  );
+}
+
+export function AccountButton() {
+  const user = useSync((s) => s.user);
+  const enabled = useSync((s) => s.enabled);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [authError, setAuthError] = useState("");
+
+  // The OAuth callback sends failures back as ?auth_error=...; show them in the sign-in modal
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const err = url.searchParams.get("auth_error");
+    if (!err) return;
+    url.searchParams.delete("auth_error");
+    window.history.replaceState(null, "", url);
+    setAuthError(err);
+    setAuthOpen(true);
+  }, []);
+  const avatar = user?.user_metadata?.avatar_url as string | undefined;
+
+  return (
+    <>
+      {user ? (
+        <button
+          type="button"
+          aria-label="Profile"
+          onClick={() => setProfileOpen(true)}
+          className="glass-strong grid size-9 place-items-center overflow-hidden rounded-full text-ink-soft hover:text-ink"
+        >
+          {avatar ? <img src={avatar} alt="" referrerPolicy="no-referrer" className="size-full object-cover" /> : <UserRound size={17} />}
+        </button>
+      ) : (
+        <>
+          <button
+            type="button"
+            aria-label="Profile"
+            onClick={() => setProfileOpen(true)}
+            className="glass-strong hidden size-9 place-items-center rounded-full text-ink-soft hover:text-ink sm:grid"
+          >
+            <UserRound size={17} />
+          </button>
+          {enabled && (
+            <button
+              type="button"
+              onClick={() => setAuthOpen(true)}
+              className="flex h-9 items-center gap-1.5 rounded-full bg-inverse px-3.5 text-[13px] font-semibold text-on-inverse"
+            >
+              <LogIn size={14} /> Sign in
+            </button>
+          )}
+        </>
+      )}
+      <AuthModal
+        open={authOpen}
+        notice={authError}
+        onClose={() => {
+          setAuthOpen(false);
+          setAuthError("");
+        }}
+      />
+      <ProfileModal
+        open={profileOpen}
+        onClose={() => setProfileOpen(false)}
+        onSignIn={() => {
+          setProfileOpen(false);
+          setAuthOpen(true);
+        }}
+      />
+    </>
+  );
+}
+
+const callbackUrl = (next?: string) =>
+  `${window.location.origin}/auth/callback${next ? `?next=${encodeURIComponent(next)}` : ""}`;
+
+type AuthView = "Sign in" | "Sign up" | "Reset";
+const TITLES: Record<AuthView, string> = { "Sign in": "Welcome back", "Sign up": "Create your account", Reset: "Reset your password" };
+
+function AuthModal({ open, notice, onClose }: { open: boolean; notice?: string; onClose: () => void }) {
+  const [view, setView] = useState<AuthView>("Sign in");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
+  const sb = getSupabase();
+
+  const run = async (fn: () => Promise<{ error: { message: string } | null }>, success?: string) => {
+    setBusy(true);
+    setMessage(null);
+    const { error } = await fn();
+    setBusy(false);
+    if (error) setMessage({ text: error.message, error: true });
+    else if (success) setMessage({ text: success });
+    return !error;
+  };
+  const go = (v: AuthView) => {
+    setView(v);
+    setMessage(null);
+  };
+
+  if (!sb) return null;
+  const shown = message ?? (notice ? { text: notice, error: true } : null);
+
+  const google = () => run(() => sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: callbackUrl() } }));
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (view === "Sign in") {
+      if (await run(() => sb.auth.signInWithPassword({ email, password }))) onClose();
+    } else if (view === "Sign up") {
+      await run(
+        () => sb.auth.signUp({ email, password, options: { emailRedirectTo: callbackUrl() } }),
+        "Check your inbox to confirm your email, then sign in.",
+      );
+    } else {
+      await run(
+        () => sb.auth.resetPasswordForEmail(email, { redirectTo: callbackUrl("/reset-password") }),
+        `If an account exists for ${email}, a reset link is on its way. Open it on this device to choose a new password.`,
+      );
+    }
+  };
+
+  return (
+    <Modal open={open} onClose={onClose} title={TITLES[view]} width="max-w-sm">
+      <div className="space-y-4">
+        {view === "Reset" ? (
+          <p className="text-sm text-ink-soft">Enter the email you signed up with and we will send you a link to set a new password.</p>
+        ) : (
+          <>
+            <Segmented value={view} options={["Sign in", "Sign up"] as const} onChange={go} />
+            <button
+              type="button"
+              onClick={google}
+              disabled={busy}
+              className="flex h-11 w-full items-center justify-center gap-2.5 rounded-xl border border-line bg-glass-strong text-sm font-semibold transition hover:bg-track disabled:opacity-60"
+            >
+              <GoogleMark /> Continue with Google
+            </button>
+            <div className="flex items-center gap-3 text-xs text-ink-faint">
+              <span className="h-px flex-1 bg-line" /> or use email <span className="h-px flex-1 bg-line" />
+            </div>
+          </>
+        )}
+
+        <form onSubmit={submit} className="space-y-3">
+          <Field label="Email">
+            <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputCls} />
+          </Field>
+          {view !== "Reset" && (
+            <label className="block space-y-1.5">
+              <span className="flex items-center justify-between text-xs font-medium text-ink-soft">
+                Password
+                {view === "Sign in" && (
+                  <button type="button" onClick={() => go("Reset")} className="font-medium text-ink-soft underline-offset-2 hover:text-ink hover:underline">
+                    Forgot password?
+                  </button>
+                )}
+              </span>
+              <input
+                type="password"
+                required
+                minLength={6}
+                autoComplete={view === "Sign in" ? "current-password" : "new-password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className={inputCls}
+              />
+            </label>
+          )}
+          <PrimaryButton type="submit" disabled={busy}>
+            {busy ? "Please wait..." : view === "Reset" ? "Send reset link" : view}
+          </PrimaryButton>
+        </form>
+        {shown && <p className={cn("text-sm", shown.error ? "text-danger" : "text-sage")}>{shown.text}</p>}
+        {view === "Reset" ? (
+          <button type="button" onClick={() => go("Sign in")} className="block w-full text-center text-xs font-medium text-ink-soft hover:text-ink">
+            Back to sign in
+          </button>
+        ) : (
+          <p className="text-center text-xs text-ink-faint">No account needed - you can keep using the planner as a guest.</p>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+function ProfileModal({ open, onClose, onSignIn }: { open: boolean; onClose: () => void; onSignIn: () => void }) {
+  const [tab, setTab] = useState<"Profile" | "Data">("Profile");
+  return (
+    <Modal open={open} onClose={onClose} title="Account" width="max-w-md">
+      <div className="space-y-4">
+        <Segmented value={tab} options={["Profile", "Data"] as const} onChange={setTab} />
+        {tab === "Profile" ? <ProfileTab onSignIn={onSignIn} onClose={onClose} /> : <DataTab />}
+      </div>
+    </Modal>
+  );
+}
+
+function ProfileTab({ onSignIn, onClose }: { onSignIn: () => void; onClose: () => void }) {
+  const user = useSync((s) => s.user);
+  const status = useSync((s) => s.status);
+  const enabled = useSync((s) => s.enabled);
+  const [saved, setSaved] = useState("");
+
+  if (!user)
+    return (
+      <div className="space-y-3 text-sm text-ink-soft">
+        <p>You are using Neat Planner as a guest. Everything is saved in this browser only.</p>
+        {enabled && (
+          <PrimaryButton onClick={onSignIn}>
+            <span className="flex items-center justify-center gap-2">
+              <LogIn size={15} /> Sign in to sync across devices
+            </span>
+          </PrimaryButton>
+        )}
+      </div>
+    );
+
+  const avatar = user.user_metadata?.avatar_url as string | undefined;
+  return (
+    <form
+      key={user.id}
+      className="space-y-3"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const display_name = String(new FormData(e.currentTarget).get("name")).trim();
+        const { error } = await getSupabase()!.auth.updateUser({ data: { display_name } });
+        setSaved(error ? error.message : "Saved");
+      }}
+    >
+      <div className="flex items-center gap-3">
+        <span className="grid size-14 shrink-0 place-items-center overflow-hidden rounded-full bg-track text-ink-soft">
+          {avatar ? <img src={avatar} alt="" referrerPolicy="no-referrer" className="size-full object-cover" /> : <UserRound size={24} />}
+        </span>
+        <div className="min-w-0">
+          <p className="truncate font-semibold">{displayName(user)}</p>
+          <p className="flex items-center gap-1.5 text-xs text-ink-soft">
+            {(() => {
+              const B = BADGE[status];
+              return (
+                <>
+                  <B.icon size={12} className={cn(status === "syncing" && "animate-spin")} /> {B.label}
+                </>
+              );
+            })()}
+          </p>
+        </div>
+      </div>
+      <Field label="Display name">
+        <input name="name" defaultValue={displayName(user)} className={inputCls} />
+      </Field>
+      <Field label="Email">
+        <input value={user.email ?? ""} readOnly className={cn(inputCls, "text-ink-soft")} />
+      </Field>
+      <div className="flex items-center gap-2 pt-1">
+        <button type="submit" className="h-10 rounded-xl bg-inverse px-4 text-sm font-semibold text-on-inverse">
+          Save
+        </button>
+        {saved && <span className="text-xs text-ink-soft">{saved}</span>}
+        <button
+          type="button"
+          onClick={async () => {
+            await signOut();
+            onClose();
+          }}
+          className="ml-auto flex h-10 items-center gap-1.5 rounded-xl px-3 text-sm font-medium text-danger hover:bg-danger/10"
+        >
+          <LogOut size={15} /> Log out
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function DataTab() {
+  const user = useSync((s) => s.user);
+  const clearAll = usePlanner((s) => s.clearAllData);
+  const loadDemo = usePlanner((s) => s.loadDemoData);
+  const [done, setDone] = useState("");
+  const act = (fn: () => void, msg: string, confirmText?: string) => {
+    if (confirmText && !window.confirm(confirmText)) return;
+    fn();
+    setDone(msg);
+  };
+
+  return (
+    <div className="space-y-3 text-sm">
+      <p className="text-ink-soft">
+        {user
+          ? "Your planner is saved to your account and cached on this device."
+          : "As a guest your planner lives in this browser. Start blank or bring back the sample data."}
+      </p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <button
+          type="button"
+          onClick={() =>
+            act(clearAll, "Planner cleared.", user ? "Delete everything in your planner and start fresh? This also clears it in the cloud." : "Remove all sample data and start blank?")
+          }
+          className="h-11 rounded-xl border border-danger/40 px-3 font-semibold text-danger transition hover:bg-danger/10"
+        >
+          {user ? "Clear all data (start fresh)" : "Clear dummy data"}
+        </button>
+        <button
+          type="button"
+          onClick={() => act(loadDemo, "Demo data loaded.", "Replace your current planner with the demo data?")}
+          className="h-11 rounded-xl bg-inverse px-3 font-semibold text-on-inverse"
+        >
+          {user ? "Load demo data" : "Restore dummy data"}
+        </button>
+      </div>
+      {done && <p className="text-xs text-sage">{done}</p>}
+      <p className="text-xs text-ink-faint">Theme, currency and goals are kept either way. Download a backup from the footer&apos;s Privacy link first if you want a copy.</p>
+    </div>
+  );
+}
+
+function GoogleMark() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 48 48" aria-hidden>
+      <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3l5.7-5.7C34 6 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" />
+      <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3l5.7-5.7C34 6 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
+      <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2c-2 1.5-4.5 2.4-7.2 2.4-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" />
+      <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" />
+    </svg>
+  );
+}

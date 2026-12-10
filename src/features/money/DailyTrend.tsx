@@ -9,6 +9,7 @@ import { EXPENSE_CATEGORIES, billsInRange, categoryMeta, round2, sum } from "@/l
 import type { ExpenseCategory, ISODate } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { inputCls } from "@/components/ui";
+import { Select } from "@/components/Select";
 
 const WINDOWS = ["7D", "14D", "30D", "All", "Custom"] as const;
 type Win = (typeof WINDOWS)[number];
@@ -74,19 +75,17 @@ export function DailyTrend() {
             <input type="date" value={to} max={today} onChange={(e) => setTo(e.target.value)} aria-label="To" className={cn(inputCls, "h-8 w-36")} />
           </div>
         )}
-        <select
+        <Select
+          ariaLabel="Category filter"
           value={category}
-          onChange={(e) => setCategory(e.target.value as ExpenseCategory | "all")}
-          aria-label="Category filter"
-          className={cn(inputCls, "ml-auto h-8 w-auto")}
-        >
-          <option value="all">All categories</option>
-          {EXPENSE_CATEGORIES.map((c) => (
-            <option key={c.key} value={c.key}>
-              {c.label}
-            </option>
-          ))}
-        </select>
+          onChange={setCategory}
+          align="right"
+          className="ml-auto h-8 w-auto rounded-full px-3 text-xs font-medium"
+          options={[
+            { value: "all" as const, label: "All categories" },
+            ...EXPENSE_CATEGORIES.map((c) => ({ value: c.key, label: c.label, dot: c.color })),
+          ]}
+        />
       </div>
 
       <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm">

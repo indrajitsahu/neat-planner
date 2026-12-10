@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
 import { initPlannerStore, usePlanner } from "@/store";
 import { applyPalette } from "@/lib/themes";
+import { initSync } from "@/lib/sync";
 import { TopNav } from "./TopNav";
 import { Footer } from "./Footer";
 
@@ -15,6 +16,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
 
   useEffect(() => initPlannerStore(), []);
+  useEffect(() => {
+    if (hydrated) return initSync();
+  }, [hydrated]);
 
   useEffect(() => {
     if (hydrated) applyPalette(palette, theme);

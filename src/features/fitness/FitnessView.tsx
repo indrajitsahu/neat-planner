@@ -19,6 +19,7 @@ import {
 import type { ISODate, Workout } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { GoalCelebration, MomentumChart, WeeklyPlan, useStreaks, weekdayIndex } from "./Momentum";
+import { FuelCard } from "@/features/nutrition/Nutrition";
 import {
   Card,
   CardHeader,
@@ -82,7 +83,10 @@ export function FitnessView() {
         </div>
       </div>
       <div className="grid items-stretch gap-4 lg:grid-cols-[1fr_1.7fr]">
-        <WeeklyPlan date={date} />
+        <div className="space-y-4">
+          <WeeklyPlan date={date} />
+          <FuelCard date={date} />
+        </div>
         <MomentumChart />
       </div>
 

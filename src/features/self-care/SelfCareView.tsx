@@ -23,6 +23,7 @@ import {
 } from "@/components/ui";
 import { MoodModal, closedMood, type MoodModalState } from "@/features/mood/MoodModal";
 import { MoodTimeline, MoodWeek } from "@/features/mood/MoodTimeline";
+import { NutritionAnalytics } from "@/features/nutrition/Nutrition";
 
 const SECTION_COLORS = ["#e0a25e", "#d9a0a8", "#a3a09a", "#86ad83", "#7fa0c4"];
 
@@ -95,6 +96,7 @@ function Routine() {
         </Card>
       </div>
       <MoodCard date={date} />
+      <NutritionAnalytics />
     </div>
   );
 }

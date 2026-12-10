@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowRight, ChevronLeft, ChevronRight } from "lucide-react";
 import { usePlanner } from "@/store";
 import { useDayProgress, useProgressSource } from "@/store/hooks";
@@ -12,6 +12,25 @@ import { cn } from "@/lib/utils";
 import { Card, IconButton, PillButton, ProgressBar, ProgressRing, Strike } from "@/components/ui";
 import { PebbleStack } from "@/components/shell/PebbleLogo";
 import { ComingUpCard, RemindersCard, ScheduleCard, TrackersCard } from "./DayPanels";
+import { NutritionCard } from "@/features/nutrition/Nutrition";
+import { displayName, useSync } from "@/lib/sync";
+
+function greetingFor(hour: number, name: string) {
+  if (hour < 5) return `Up this late, ${name}? Ready to conquer the night?`;
+  if (hour < 12) return `Good morning, ${name}. Let's make today count.`;
+  if (hour < 17) return `Afternoon, ${name}. Keep the momentum going.`;
+  return `Good evening, ${name}. Wrapping up strong?`;
+}
+
+function Greeting() {
+  const name = useSync((s) => displayName(s.user).split(" ")[0]) || "friend";
+  const [hour, setHour] = useState(() => new Date().getHours());
+  useEffect(() => {
+    const id = window.setInterval(() => setHour(new Date().getHours()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+  return <p className="mt-3 max-w-md text-base text-ink-soft sm:text-lg">{greetingFor(hour, name)}</p>;
+}
 
 export function TodayView() {
   const date = usePlanner((s) => s.selectedDate);
@@ -26,6 +45,7 @@ export function TodayView() {
         <div className="space-y-4 md:col-span-2 xl:col-span-1">
           <ComingUpCard date={date} />
           <RemindersCard date={date} />
+          <NutritionCard date={date} />
         </div>
       </div>
     </div>
@@ -50,6 +70,7 @@ function HeroCard({ date }: { date: ISODate }) {
     <Card className="grid items-center gap-6 sm:grid-cols-[1fr_auto_minmax(220px,300px)]">
       <div>
         <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">{fmt(date, { weekday: "long" })}</h1>
+        <Greeting />
         <div className="mt-2 flex items-center gap-2 text-sm text-ink-soft">
           <span>{fmt(date, { month: "short", day: "numeric" })}</span>
           <span className="text-ink-faint">-</span>

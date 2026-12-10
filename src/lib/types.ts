@@ -17,6 +17,21 @@ export interface Settings {
   palette: string; // colour theme id, see lib/themes.ts
   paperTheme: PaperTheme;
   fitnessPlan: string[]; // Mon..Sun plan text
+  calorieGoal: number;
+  proteinGoal: number;
+}
+
+// Nutrition
+export type MealType = "Breakfast" | "Lunch" | "Dinner" | "Snack";
+
+export interface NutritionEntry {
+  id: string;
+  food: string;
+  quantity?: string;
+  calories: number;
+  protein: number; // grams
+  mealType: MealType;
+  timestamp: Time;
 }
 
 // Mood (Apple Health "State of Mind" style, many timestamped entries per day)
@@ -227,4 +242,6 @@ export interface PlannerData {
   pages: NotePage[];
   ruleCategories: RuleCategory[];
   rules: Rule[];
+  nutritionLogs: Record<ISODate, NutritionEntry[]>;
+  drafts: Record<string, string>; // unfinished form inputs, kept across refreshes
 }

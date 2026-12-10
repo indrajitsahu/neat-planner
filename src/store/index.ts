@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
-import { createPhase3Seed, createSeed } from "@/lib/seed";
+import { createNutritionSeed, createPhase3Seed, createSeed } from "@/lib/seed";
 import { RESTOCK_LIST_ID, phase3Actions, type Phase3Actions } from "./phase3";
 import { todayISO } from "@/lib/date";
 import { uid } from "@/lib/utils";
@@ -14,6 +14,7 @@ import type {
   PaperTheme,
   ISODate,
   MoodLog,
+  NutritionEntry,
   PlannerData,
   ScheduleBlock,
   SelfCareSection,
@@ -27,7 +28,7 @@ import type {
 } from "@/lib/types";
 
 export const STORAGE_KEY = "planner-pebble";
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 
 interface UIState {
   selectedDate: ISODate;
@@ -97,7 +98,15 @@ interface Actions {
   updateMood: (date: ISODate, id: string, patch: Partial<MoodLog>) => void;
   deleteMood: (date: ISODate, id: string) => void;
 
+  addNutrition: (date: ISODate, entry: New<NutritionEntry>) => void;
+  updateNutrition: (date: ISODate, id: string, patch: Partial<NutritionEntry>) => void;
+  deleteNutrition: (date: ISODate, id: string) => void;
+  setNutritionGoals: (patch: { calorieGoal?: number; proteinGoal?: number }) => void;
+  setDraft: (key: string, value: string) => void;
+
   resetData: () => void;
+  clearAllData: () => void;
+  loadDemoData: () => void;
 }
 
 export type PlannerStore = PlannerData & UIState & Actions & Phase3Actions;
@@ -110,6 +119,14 @@ const setKey = <V>(rec: Record<string, V>, key: string, value: V | undefined) =>
   if (value === undefined) delete next[key];
   else next[key] = value;
   return next;
+};
+
+// Blank planner: every collection empty, keeping the default settings shape
+const emptyData = (): Omit<PlannerData, "settings"> => {
+  const { settings: _s, ...seed } = createSeed(todayISO());
+  return Object.fromEntries(
+    Object.entries(seed).map(([k, v]) => [k, Array.isArray(v) ? [] : {}]),
+  ) as Omit<PlannerData, "settings">;
 };
 
 export const usePlanner = create<PlannerStore>()(
@@ -249,7 +266,26 @@ export const usePlanner = create<PlannerStore>()(
           moodLogs: { ...s.moodLogs, [date]: (s.moodLogs[date] ?? []).filter((m) => m.id !== id) },
         })),
 
+      addNutrition: (date, entry) =>
+        set((s) => ({ nutritionLogs: { ...s.nutritionLogs, [date]: [...(s.nutritionLogs[date] ?? []), { ...entry, id: uid() }] } })),
+      updateNutrition: (date, id, patch) =>
+        set((s) => ({ nutritionLogs: { ...s.nutritionLogs, [date]: patchById(s.nutritionLogs[date] ?? [], id, patch) } })),
+      deleteNutrition: (date, id) =>
+        set((s) => ({ nutritionLogs: { ...s.nutritionLogs, [date]: (s.nutritionLogs[date] ?? []).filter((n) => n.id !== id) } })),
+      setNutritionGoals: (patch) =>
+        set((s) => ({
+          settings: {
+            ...s.settings,
+            ...(patch.calorieGoal !== undefined && { calorieGoal: Math.max(500, Math.round(patch.calorieGoal)) }),
+            ...(patch.proteinGoal !== undefined && { proteinGoal: Math.max(10, Math.round(patch.proteinGoal)) }),
+          },
+        })),
+      setDraft: (key, value) => set((s) => ({ drafts: setKey(s.drafts, key, value || undefined) })),
+
       resetData: () => set({ ...createSeed(todayISO()) }),
+      // Both keep appearance settings (theme, currency, goals); only the planner content changes
+      clearAllData: () => set((s) => ({ ...emptyData(), settings: s.settings })),
+      loadDemoData: () => set((s) => ({ ...createSeed(todayISO()), settings: s.settings })),
 
       ...phase3Actions(set),
     }),
@@ -284,6 +320,10 @@ export const usePlanner = create<PlannerStore>()(
           for (const key of Object.keys(p3) as (keyof typeof p3)[]) {
             if (!old[key]?.length) (s as unknown as Record<string, unknown>)[key] = p3[key];
           }
+        }
+        if (version < 5) {
+          s.nutritionLogs = old.nutritionLogs ?? createNutritionSeed(todayISO());
+          s.drafts = old.drafts ?? {};
         }
         if (version < 4) {
           // 4 priority levels became 5; "none" maps to the lowest

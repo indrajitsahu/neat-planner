@@ -26,6 +26,7 @@ import { cn } from "@/lib/utils";
 import { paletteById } from "@/lib/themes";
 import type { PaperTheme } from "@/lib/types";
 import { RowMenu } from "@/components/ui";
+import { Select } from "@/components/Select";
 
 type Mode = "type" | "pencil" | "marker" | "eraser";
 type Pt = { x: number; y: number; p: number };
@@ -138,10 +139,14 @@ export function PageEditor({ pageId }: { pageId: string }) {
   useEffect(() => {
     const paper = paperRef.current!;
     const ro = new ResizeObserver(() => {
+      const main = mainRef.current;
+      const live = liveRef.current;
+      // A last callback can arrive while the editor unmounts
+      if (!main || !live) return;
       const dpr = window.devicePixelRatio || 1;
       const w = Math.round(paper.clientWidth * dpr);
       const h = Math.round(paper.clientHeight * dpr);
-      for (const c of [mainRef.current!, liveRef.current!]) {
+      for (const c of [main, live]) {
         if (c.width !== w || c.height !== h) {
           c.width = w;
           c.height = h;
@@ -303,19 +308,14 @@ export function PageEditor({ pageId }: { pageId: string }) {
             </div>
           )}
           <div className="ml-auto flex items-center gap-0.5">
-            <select
+            <Select
+              ariaLabel="Paper theme"
               value={paperTheme}
-              onChange={(e) => setPaperTheme(e.target.value as PaperTheme)}
-              aria-label="Paper theme"
-              title="Paper theme"
-              className="mr-1 h-8 rounded-full border border-line bg-glass-strong px-2.5 text-xs font-medium outline-none"
-            >
-              {PAPER_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
+              onChange={setPaperTheme}
+              align="right"
+              className="mr-1 h-8 w-auto rounded-full px-3 text-xs font-medium"
+              options={PAPER_OPTIONS}
+            />
             <ToolBtn label={drawing ? "Undo drawing" : "Undo"} onClick={undo}>
               <Undo2 size={15} />
             </ToolBtn>

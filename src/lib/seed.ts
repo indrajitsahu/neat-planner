@@ -1,5 +1,5 @@
 import { addDays, startOfWeek } from "./date";
-import type { ISODate, MoodLog, PlannerData, StepStatus } from "./types";
+import type { ISODate, MoodLog, NutritionEntry, PlannerData, StepStatus } from "./types";
 
 // Seed is generated relative to the first-run date so the prototype always looks "live".
 export function createSeed(today: ISODate): PlannerData {
@@ -73,6 +73,8 @@ export function createSeed(today: ISODate): PlannerData {
       palette: "warm-stone",
       paperTheme: "auto",
       fitnessPlan: ["Strength - upper body", "Run 5k", "Yoga", "Strength - legs", "HIIT", "Long walk", "Rest"],
+      calorieGoal: 2000,
+      proteinGoal: 100,
     },
     dayMeta: {
       [today]: { subtitle: "Home day", selfCareTheme: "Recovery - wash day" },
@@ -147,7 +149,29 @@ export function createSeed(today: ISODate): PlannerData {
     stepsLog,
     moodLogs,
     ...createPhase3Seed(today),
+    nutritionLogs: createNutritionSeed(today),
+    drafts: {},
   };
+}
+
+const MEALS: Omit<NutritionEntry, "id">[] = [
+  { food: "Oats with banana", quantity: "1 bowl", calories: 380, protein: 12, mealType: "Breakfast", timestamp: "08:00" },
+  { food: "Paneer wrap", quantity: "1", calories: 520, protein: 26, mealType: "Lunch", timestamp: "13:15" },
+  { food: "Greek yogurt", quantity: "200 g", calories: 150, protein: 18, mealType: "Snack", timestamp: "16:30" },
+  { food: "Dal, rice and salad", quantity: "1 plate", calories: 610, protein: 22, mealType: "Dinner", timestamp: "20:00" },
+  { food: "Protein shake", quantity: "1 scoop", calories: 130, protein: 24, mealType: "Snack", timestamp: "18:00" },
+  { food: "Egg omelette", quantity: "3 eggs", calories: 280, protein: 19, mealType: "Breakfast", timestamp: "08:30" },
+];
+
+// Two weeks of varied sample meals so the nutrition chart has a shape
+export function createNutritionSeed(today: ISODate) {
+  const logs: Record<ISODate, NutritionEntry[]> = {};
+  for (let i = 13; i >= 1; i--) {
+    const pick = MEALS.filter((_, j) => (i + j) % 3 !== 0 || j < 2);
+    logs[addDays(today, -i)] = pick.map((m, j) => ({ ...m, id: `n${i}-${j}`, calories: m.calories + ((i * 37 + j * 11) % 90) - 45 }));
+  }
+  logs[today] = [{ ...MEALS[5], id: "nt-0" }, { ...MEALS[1], id: "nt-1" }];
+  return logs;
 }
 
 // Groceries, Money, Notebook and Rules. Also used to fill these collections

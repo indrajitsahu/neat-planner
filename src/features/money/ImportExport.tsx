@@ -5,10 +5,11 @@ import { Download, Upload, FileDown } from "lucide-react";
 import { usePlanner } from "@/store";
 import { EXPENSE_CATEGORIES, categoryMeta, guessCategory, type Range } from "@/lib/money";
 import { formatAmount, useCurrency } from "@/lib/fx";
+import { Select } from "@/components/Select";
 import { fmt, toISO } from "@/lib/date";
 import type { Expense, ExpenseCategory, ISODate } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { Field, Modal, PrimaryButton, Segmented, inputCls } from "@/components/ui";
+import { Field, Modal, PrimaryButton, Segmented } from "@/components/ui";
 
 type Cell = string | number | boolean | null | undefined;
 type Sheet = { name: string; rows: Cell[][] };
@@ -218,21 +219,16 @@ function ImportPane({ onDone }: { onDone: () => void }) {
       <div className="grid gap-3 sm:grid-cols-2">
         {sheets.length > 1 && (
           <Field label="Sheet">
-            <select
-              value={sheetIdx}
-              onChange={(e) => {
-                const i = Number(e.target.value);
+            <Select
+              ariaLabel="Sheet"
+              value={String(sheetIdx)}
+              onChange={(v) => {
+                const i = Number(v);
                 setSheetIdx(i);
                 autoMap(sheets[i], hasHeader);
               }}
-              className={inputCls}
-            >
-              {sheets.map((s, i) => (
-                <option key={s.name} value={i}>
-                  {s.name} ({s.rows.length} rows)
-                </option>
-              ))}
-            </select>
+              options={sheets.map((s, i) => ({ value: String(i), label: `${s.name} (${s.rows.length} rows)` }))}
+            />
           </Field>
         )}
         <label className="flex items-center gap-2 self-end pb-2.5 text-sm">
@@ -252,35 +248,37 @@ function ImportPane({ onDone }: { onDone: () => void }) {
       <div className="grid gap-3 sm:grid-cols-2">
         {FIELDS.map((f) => (
           <Field key={f.key} label={`${f.label}${f.required ? "" : " (optional)"}`}>
-            <select
-              value={mapping[f.key]}
-              onChange={(e) => setMapping((m) => ({ ...m, [f.key]: Number(e.target.value) }))}
-              className={cn(inputCls, f.required && mapping[f.key] < 0 && "border-danger")}
-            >
-              <option value={-1}>{f.required ? "Choose a column" : "None"}</option>
-              {headers.map((h, i) => (
-                <option key={i} value={i}>
-                  {h}
-                </option>
-              ))}
-            </select>
+            <Select
+              ariaLabel={f.label}
+              value={String(mapping[f.key])}
+              onChange={(v) => setMapping((m) => ({ ...m, [f.key]: Number(v) }))}
+              className={cn(f.required && mapping[f.key] < 0 && "border-danger")}
+              options={[
+                { value: "-1", label: f.required ? "Choose a column" : "None" },
+                ...headers.map((h, i) => ({ value: String(i), label: String(h) })),
+              ]}
+            />
           </Field>
         ))}
         <Field label="Date format">
-          <select value={dateFormat} onChange={(e) => setDateFormat(e.target.value as DateFormat)} className={inputCls}>
-            <option value="Auto">Auto detect</option>
-            <option value="DD/MM">Day first (31/12/2026)</option>
-            <option value="MM/DD">Month first (12/31/2026)</option>
-          </select>
+          <Select
+            ariaLabel="Date format"
+            value={dateFormat}
+            onChange={setDateFormat}
+            options={[
+              { value: "Auto", label: "Auto detect" },
+              { value: "DD/MM", label: "Day first (31/12/2026)" },
+              { value: "MM/DD", label: "Month first (12/31/2026)" },
+            ]}
+          />
         </Field>
         <Field label="Category when not recognised">
-          <select value={fallback} onChange={(e) => setFallback(e.target.value as ExpenseCategory)} className={inputCls}>
-            {EXPENSE_CATEGORIES.map((c) => (
-              <option key={c.key} value={c.key}>
-                {c.label}
-              </option>
-            ))}
-          </select>
+          <Select
+            ariaLabel="Category when not recognised"
+            value={fallback}
+            onChange={setFallback}
+            options={EXPENSE_CATEGORIES.map((c) => ({ value: c.key, label: c.label, dot: c.color }))}
+          />
         </Field>
       </div>
 

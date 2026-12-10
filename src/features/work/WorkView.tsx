@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Check, ChevronDown, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { usePlanner } from "@/store";
+import { useDraft } from "@/store/hooks";
+import { Select } from "@/components/Select";
 import { addDays, fmt, formatTime, todayISO, weekDays, weekRangeLabel } from "@/lib/date";
 import type { ISODate, Priority, WorkTask } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -36,74 +38,21 @@ const STATUSES: { value: Status; label: string }[] = [
 ];
 const statusOf = (t: WorkTask): Status => (t.done ? "done" : t.inProgress ? "progress" : "todo");
 const STATUS_STYLE: Record<Status, { pill: string; dot: string }> = {
-  todo: { pill: "bg-track text-ink-soft", dot: "bg-ink-faint" },
-  progress: { pill: "bg-sky/20 text-sky", dot: "bg-sky" },
-  done: { pill: "bg-sage/20 text-sage", dot: "bg-sage" },
+  todo: { pill: "bg-track text-ink-soft", dot: "var(--ink-faint)" },
+  progress: { pill: "bg-sky/20 text-sky", dot: "var(--sky)" },
+  done: { pill: "bg-sage/20 text-sage", dot: "var(--sage)" },
 };
 
 function StatusPill({ status, label, onChange }: { status: Status; label: string; onChange: (s: Status) => void }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", esc);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", esc);
-    };
-  }, [open]);
-
   return (
-    <div ref={ref} className="relative shrink-0">
-      <button
-        type="button"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-label={`Status of ${label}: ${STATUSES.find((o) => o.value === status)!.label}`}
-        onClick={() => setOpen((o) => !o)}
-        className={cn(
-          "flex h-7 items-center gap-1 rounded-full border border-line px-2.5 text-[11px] font-medium shadow-sm transition hover:brightness-95 hover:shadow",
-          STATUS_STYLE[status].pill,
-        )}
-      >
-        {STATUSES.find((o) => o.value === status)!.label}
-        <ChevronDown size={12} className={cn("transition-transform", open && "rotate-180")} />
-      </button>
-      <AnimatePresence>
-        {open && (
-          <motion.ul
-            role="listbox"
-            initial={{ opacity: 0, scale: 0.95, y: -4 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95 }}
-            transition={{ duration: 0.12 }}
-            className="absolute right-0 top-9 z-40 min-w-36 rounded-2xl border border-line bg-canvas p-1 text-[13px] shadow-[var(--glass-shadow)]"
-          >
-            {STATUSES.map((o) => (
-              <li key={o.value}>
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={o.value === status}
-                  onClick={() => {
-                    onChange(o.value);
-                    setOpen(false);
-                  }}
-                  className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left transition hover:bg-track"
-                >
-                  <span className={cn("size-2 rounded-full", STATUS_STYLE[o.value].dot)} />
-                  <span className="flex-1">{o.label}</span>
-                  {o.value === status && <Check size={13} className="text-ink-soft" />}
-                </button>
-              </li>
-            ))}
-          </motion.ul>
-        )}
-      </AnimatePresence>
-    </div>
+    <Select
+      ariaLabel={`Status of ${label}`}
+      value={status}
+      onChange={onChange}
+      align="right"
+      className={cn("h-7 w-auto shrink-0 gap-1 rounded-full px-2.5 text-[11px] font-medium hover:brightness-95", STATUS_STYLE[status].pill)}
+      options={STATUSES.map((o) => ({ value: o.value, label: o.label, dot: STATUS_STYLE[o.value].dot }))}
+    />
   );
 }
 const priorityColor = (p: Priority) => PRIORITIES.find((x) => x.value === p)!.color;
@@ -175,7 +124,7 @@ function AgendaCard({ date, titleRef }: { date: ISODate; titleRef: React.RefObje
   const timed = tasks.filter((t) => t.time);
   const anytime = tasks.filter((t) => !t.time);
 
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useDraft("work-task-title");
   const [time, setTime] = useState("");
   const [priority, setPriority] = useState<Priority>("medium");
 
@@ -278,13 +227,13 @@ export function TaskRow({ task, showDate, action }: { task: WorkTask; showDate?:
           >
             <input name="title" defaultValue={task.title} autoFocus aria-label="Title" className={cn(inputCls, "h-8 min-w-40 flex-1")} />
             <input name="time" type="time" defaultValue={task.time} aria-label="Time" className={cn(inputCls, "h-8 w-28")} />
-            <select name="priority" aria-label="Priority" defaultValue={task.priority} className={cn(inputCls, "h-8 w-28")}>
-              {PRIORITIES.map((p) => (
-                <option key={p.value} value={p.value}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
+            <Select
+              name="priority"
+              ariaLabel="Priority"
+              defaultValue={task.priority}
+              className="h-8 w-32"
+              options={PRIORITIES.map((p) => ({ value: p.value, label: p.label, dot: p.color }))}
+            />
             <button type="submit" className="h-8 rounded-lg bg-inverse px-2.5 text-xs font-semibold text-on-inverse">
               Save
             </button>

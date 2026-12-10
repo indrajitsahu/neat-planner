@@ -5,6 +5,7 @@ import { Check, ChevronLeft, ChevronRight, Ellipsis, X } from "lucide-react";
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
+import { Popover } from "./Select";
 
 export function Card({ className, ...props }: ComponentProps<"section">) {
   // focus-within lifts the card so an open row menu is not covered by the next card
@@ -167,54 +168,39 @@ export function PillButton({ className, active, ...props }: ComponentProps<"butt
 
 export function RowMenu({ items }: { items: { label: string; onClick: () => void; danger?: boolean }[] }) {
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, [open]);
+  const ref = useRef<HTMLButtonElement>(null);
   return (
-    <div ref={ref} className="relative">
+    <>
       <button
+        ref={ref}
         type="button"
         aria-label="More actions"
+        aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="grid size-7 place-items-center rounded-full text-ink-faint transition hover:bg-track hover:text-ink"
+        className="grid size-7 shrink-0 place-items-center rounded-full text-ink-faint transition hover:bg-track hover:text-ink"
       >
         <Ellipsis size={16} />
       </button>
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95, y: -4 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95 }}
-            className="glass-strong absolute right-0 top-8 z-30 min-w-32 rounded-xl p-1 text-sm"
-          >
-            {items.map((it) => (
-              <button
-                key={it.label}
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  it.onClick();
-                }}
-                className={cn(
-                  "block w-full rounded-lg px-3 py-1.5 text-left hover:bg-track",
-                  it.danger && "text-danger",
-                )}
-              >
-                {it.label}
-              </button>
-            ))}
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
+      <Popover open={open} anchorRef={ref} onClose={() => setOpen(false)} align="right" className="min-w-36 text-sm">
+        <div role="menu">
+          {items.map((it) => (
+            <button
+              key={it.label}
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                it.onClick();
+              }}
+              className={cn("block w-full whitespace-nowrap rounded-xl px-3 py-1.5 text-left hover:bg-track", it.danger && "text-danger")}
+            >
+              {it.label}
+            </button>
+          ))}
+        </div>
+      </Popover>
+    </>
   );
 }
 

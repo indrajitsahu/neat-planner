@@ -6,7 +6,9 @@ import { FileSpreadsheet, Plus } from "lucide-react";
 import { Bar, BarChart, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useCurrency } from "@/lib/fx";
 import { DailyTrend } from "./DailyTrend";
+import { Select } from "@/components/Select";
 import { usePlanner } from "@/store";
+import { useDraft } from "@/store/hooks";
 import { addDays, addMonths, fmt, startOfMonth, todayISO, weekDays, weekRangeLabel } from "@/lib/date";
 import {
   EXPENSE_CATEGORIES,
@@ -196,8 +198,8 @@ function SpendingCard({ range, m, money }: { range: Range; m: M; money: Money })
   const del = usePlanner((s) => s.deleteExpense);
   const today = todayISO();
   const defaultDate = today >= range.start && today <= range.end ? today : range.start;
-  const [amount, setAmount] = useState("");
-  const [note, setNote] = useState("");
+  const [amount, setAmount] = useDraft("expense-amount");
+  const [note, setNote] = useDraft("expense-note");
   const [date, setDate] = useState(defaultDate);
   const [category, setCategory] = useState<ExpenseCategory>("groceries");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -343,13 +345,12 @@ function BillsCard({ m, money }: { m: M; money: Money }) {
             <input name="dueDay" type="number" min={1} max={31} placeholder="Due day" aria-label="Due day of month" className={cn(inputCls, "w-24")} />
           </div>
           <div className="flex gap-2">
-            <select name="category" defaultValue="bills" aria-label="Category" className={inputCls}>
-              {EXPENSE_CATEGORIES.map((c) => (
-                <option key={c.key} value={c.key}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
+            <Select
+              name="category"
+              defaultValue="bills"
+              ariaLabel="Category"
+              options={EXPENSE_CATEGORIES.map((c) => ({ value: c.key, label: c.label, dot: c.color }))}
+            />
             <button type="submit" className="h-10 shrink-0 rounded-xl bg-inverse px-4 text-sm font-semibold text-on-inverse">
               Add
             </button>

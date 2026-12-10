@@ -3,12 +3,12 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
-import { Moon, Sun, HardDrive, UserRound, LogIn } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Moon, Sun } from "lucide-react";
 import { usePlanner } from "@/store";
 import { TABS } from "@/lib/tabs";
 import { cn } from "@/lib/utils";
 import { PebbleLogo } from "./PebbleLogo";
+import { AccountButton, SyncBadge } from "./Account";
 import { useCurrency } from "@/lib/fx";
 
 function TabLinks({ layoutId, className }: { layoutId: string; className?: string }) {
@@ -39,47 +39,6 @@ function TabLinks({ layoutId, className }: { layoutId: string; className?: strin
         );
       })}
     </nav>
-  );
-}
-
-function ProfileMenu() {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const close = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, []);
-  return (
-    <div ref={ref} className="relative">
-      <button
-        type="button"
-        aria-label="Account"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-        className="glass-strong grid size-9 place-items-center rounded-full text-ink-soft hover:text-ink"
-      >
-        <UserRound size={17} />
-      </button>
-      {open && (
-        <motion.div
-          initial={{ opacity: 0, y: -6, scale: 0.97 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          className="glass-strong absolute right-0 top-11 z-50 w-56 rounded-2xl p-2 text-sm"
-        >
-          <p className="px-3 py-2 text-xs text-ink-soft">Guest - data saved on this device</p>
-          <button
-            type="button"
-            disabled
-            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-ink-faint"
-          >
-            <LogIn size={15} /> Sign in (coming in Phase 4)
-          </button>
-        </motion.div>
-      )}
-    </div>
   );
 }
 
@@ -126,13 +85,8 @@ export function TopNav() {
               </motion.span>
               <span className="hidden sm:inline">{theme === "light" ? "Light" : "Dark"}</span>
             </button>
-            <span
-              title="Saved on this device. Cloud sync arrives in Phase 4."
-              className="hidden items-center gap-1.5 px-1 text-xs text-ink-faint sm:flex"
-            >
-              <HardDrive size={13} /> Local
-            </span>
-            <ProfileMenu />
+            <SyncBadge />
+            <AccountButton />
           </div>
         </div>
       </header>
