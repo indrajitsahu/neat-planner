@@ -34,35 +34,36 @@ export function Footer() {
 
   return (
     <footer className="mx-auto w-full max-w-[1240px] px-3 pb-28 sm:px-6 lg:pb-8">
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line pt-5 text-xs text-ink-soft">
-        <button type="button" onClick={copyEmail} className="transition hover:text-ink">
-          Contact
-        </button>
-        <a href={site.github} target="_blank" rel="noopener noreferrer" className="transition hover:text-ink">
-          GitHub
-        </a>
-        <a href={site.instagram} target="_blank" rel="noopener noreferrer" className="transition hover:text-ink">
-          Instagram
-        </a>
-        <span className="hidden h-3 w-px bg-line sm:block" />
-        {(["Privacy", "Security", "Terms"] as const).map((l) => (
-          <button key={l} type="button" onClick={() => setLegal(l)} className="transition hover:text-ink">
-            {l}
+      {/* Mobile: links, tagline and theme button stacked and centred. sm+: one row, tagline below */}
+      <div className="flex flex-col items-center gap-3 border-t border-line pt-5 text-center text-xs text-ink-soft sm:flex-row sm:flex-wrap sm:gap-y-2 sm:text-left">
+        <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
+          <button type="button" onClick={copyEmail} className="transition hover:text-ink">
+            Contact
           </button>
-        ))}
+          <a href={site.github} target="_blank" rel="noopener noreferrer" className="transition hover:text-ink">
+            GitHub
+          </a>
+          <a href={site.instagram} target="_blank" rel="noopener noreferrer" className="transition hover:text-ink">
+            Instagram
+          </a>
+          <span className="hidden h-3 w-px bg-line sm:block" />
+          {(["Privacy", "Security", "Terms"] as const).map((l) => (
+            <button key={l} type="button" onClick={() => setLegal(l)} className="transition hover:text-ink">
+              {l}
+            </button>
+          ))}
+        </div>
+        <p className="text-[11px] text-ink-faint sm:order-last sm:w-full">{site.name} - your data stays in this browser.</p>
         <button
           type="button"
           onClick={() => setThemesOpen(true)}
-          className="glass-strong ml-auto flex h-8 items-center gap-2 rounded-full px-3 font-medium text-ink"
+          className="glass-strong flex sm:ml-auto h-8 items-center gap-2 rounded-full px-3 font-medium text-ink"
         >
           <PaletteIcon size={13} />
           {palette.name}
           <Dots p={palette} />
         </button>
       </div>
-      <p className="mt-3 text-[11px] text-ink-faint">
-        {site.name} - your data stays in this browser.
-      </p>
 
       <AnimatePresence>
         {copied && (

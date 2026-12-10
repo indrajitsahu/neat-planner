@@ -25,7 +25,7 @@ export function NotebookView() {
   const active = pages.find((p) => p.id === activeId) ?? sorted[0];
 
   return (
-    <div className="grid items-start gap-4 md:grid-cols-[260px_1fr]">
+    <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-[260px_1fr] [&>*]:min-w-0">
       <Card className="md:sticky md:top-24">
         <CardHeader
           title="Pages"

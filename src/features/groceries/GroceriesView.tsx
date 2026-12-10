@@ -31,7 +31,7 @@ export function GroceriesView() {
 
   return (
     <div className="space-y-4">
-      <div className="grid items-start gap-4 md:grid-cols-[280px_1fr]">
+      <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-[280px_1fr] [&>*]:min-w-0">
         <Card>
           <CardHeader
             title="Lists"

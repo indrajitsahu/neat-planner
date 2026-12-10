@@ -9,7 +9,7 @@ import { Popover } from "./Select";
 
 export function Card({ className, ...props }: ComponentProps<"section">) {
   // focus-within lifts the card so an open row menu is not covered by the next card
-  return <section className={cn("glass relative rounded-[28px] p-5 hover:z-10 focus-within:z-20 sm:p-6", className)} {...props} />;
+  return <section className={cn("glass relative min-w-0 rounded-[28px] p-5 hover:z-10 focus-within:z-20 sm:p-6", className)} {...props} />;
 }
 
 export function CardHeader({

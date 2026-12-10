@@ -75,14 +75,14 @@ export function FitnessView() {
       <GoalCelebration />
       <KpiBanner date={date} />
 
-      <div className="grid items-start gap-4 lg:grid-cols-[1.7fr_1fr]">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[1.7fr_1fr] [&>*]:min-w-0">
         <WorkoutLog date={date} onAdd={openAdd} onEdit={openEdit} onEditTypes={() => setTypesOpen(true)} />
         <div className="space-y-4">
           <TodaysWorkouts date={date} onAdd={() => openAdd(date)} />
           <TrainingDays date={date} />
         </div>
       </div>
-      <div className="grid items-stretch gap-4 lg:grid-cols-[1fr_1.7fr]">
+      <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-[1fr_1.7fr] [&>*]:min-w-0">
         <div className="space-y-4">
           <WeeklyPlan date={date} />
           <FuelCard date={date} />
@@ -221,11 +221,11 @@ function WorkoutLog({
           </button>
         }
       />
-      <div className="grid grid-cols-[52px_1fr_64px_56px_28px_28px_28px] items-center gap-x-2 border-b border-line pb-2 text-[10px] font-medium uppercase tracking-wider text-ink-faint sm:grid-cols-[52px_1fr_70px_60px_1fr_28px_28px_28px]">
+      <div className="grid grid-cols-[52px_1fr_28px_28px_28px] items-center gap-x-2 border-b border-line pb-2 text-[10px] font-medium uppercase tracking-wider text-ink-faint sm:grid-cols-[52px_1fr_70px_60px_1fr_28px_28px_28px]">
         <span />
         <span>Activity</span>
-        <span>Time</span>
-        <span>Length</span>
+        <span className="hidden sm:block">Time</span>
+        <span className="hidden sm:block">Length</span>
         <span className="hidden sm:block">Notes</span>
         <span className="text-center">Done</span>
         <span />
@@ -260,7 +260,7 @@ function WorkoutLog({
                   return (
                     <div
                       key={w.id}
-                      className="grid grid-cols-[1fr_64px_56px_28px_28px_28px] items-center gap-x-2 text-sm sm:grid-cols-[1fr_70px_60px_1fr_28px_28px_28px]"
+                      className="grid grid-cols-[1fr_28px_28px_28px] items-center gap-x-2 text-sm sm:grid-cols-[1fr_70px_60px_1fr_28px_28px_28px]"
                     >
                       <div className="flex min-w-0 items-center gap-2">
                         <span className="size-2 shrink-0 rounded-full" style={{ background: t?.color ?? "var(--ink-faint)" }} />
@@ -269,10 +269,14 @@ function WorkoutLog({
                             <span className="block truncate">{t?.name ?? "Workout"}</span>
                           </Strike>
                           <span className={cn("text-[11px]", status === "Missed" ? "text-danger" : "text-ink-faint")}>{status}</span>
+                          <span className="text-[11px] text-ink-faint sm:hidden">
+                            {" "}
+                            - {formatTime(w.time) || "Any time"} - {w.durationMin} min
+                          </span>
                         </span>
                       </div>
-                      <span className="text-xs tabular-nums text-ink-soft">{formatTime(w.time) || "-"}</span>
-                      <span className="text-xs tabular-nums text-ink-soft">{w.durationMin} min</span>
+                      <span className="hidden text-xs tabular-nums text-ink-soft sm:block">{formatTime(w.time) || "-"}</span>
+                      <span className="hidden text-xs tabular-nums text-ink-soft sm:block">{w.durationMin} min</span>
                       <span className="hidden truncate text-xs text-ink-faint sm:block">{w.notes}</span>
                       <CheckCircle size={22} state={w.done ? "done" : "empty"} label={`Mark ${t?.name ?? "workout"} done`} onClick={() => toggle(w.id)} />
                       <RowMenu

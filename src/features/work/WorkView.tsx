@@ -96,7 +96,7 @@ export function WorkView() {
       </div>
 
       {view === "Day" ? (
-        <div className="grid items-start gap-4 lg:grid-cols-[1.6fr_1fr]">
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[1.6fr_1fr] [&>*]:min-w-0">
           <AgendaCard date={date} titleRef={titleRef} />
           <div className="space-y-4">
             <CarriedOverCard date={date} />

@@ -191,11 +191,23 @@ export interface Income {
 }
 
 // Notebook (Phase 3)
+// Placed image; x, y, width and height are fractions of the paper width so layout survives resizing
+export interface NoteImage {
+  id: string;
+  src: string; // compressed data URL
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number; // degrees
+}
+
 export interface NotePage {
   id: string;
   title: string;
   html: string;
   drawing?: string; // dataURL of canvas layer
+  images?: NoteImage[];
   updatedAt: number;
 }
 

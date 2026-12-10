@@ -9,6 +9,7 @@ import {
   Bold,
   Eraser,
   Highlighter,
+  ImagePlus,
   Italic,
   List,
   ListOrdered,
@@ -27,6 +28,8 @@ import { paletteById } from "@/lib/themes";
 import type { PaperTheme } from "@/lib/types";
 import { RowMenu } from "@/components/ui";
 import { Select } from "@/components/Select";
+import { compressImage, NoteImages } from "./NoteImages";
+import { uid } from "@/lib/utils";
 
 type Mode = "type" | "pencil" | "marker" | "eraser";
 type Pt = { x: number; y: number; p: number };
@@ -43,6 +46,10 @@ const TEXT_COLORS = ["#1f1d1b", "#c9453e", "#2f6fb3", "#2f8f5f", "#b8742a", "#7a
 const HILITE_COLORS = ["#fff1a8", "#c9f2d2", "#ffd6e3", "#d4ecff", "transparent"];
 const TRACKED = ["bold", "italic", "underline", "strikeThrough", "insertUnorderedList", "insertOrderedList", "justifyCenter", "justifyRight"];
 const HISTORY_LIMIT = 30;
+
+// First image file on the clipboard (a copied image, or a screenshot)
+const clipboardImage = (data: DataTransfer | null) =>
+  [...(data?.files ?? [])].find((f) => f.type.startsWith("image/") && f.type !== "image/svg+xml") ?? null;
 const LINE = 32;
 const PAD = 24;
 
@@ -56,6 +63,48 @@ export function PageEditor({ pageId }: { pageId: string }) {
   const liveRef = useRef<HTMLCanvasElement>(null);
 
   const [mode, setMode] = useState<Mode>("type");
+  const [paperW, setPaperW] = useState(0);
+  const [selectedImg, setSelectedImg] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  // Used by the Image button and by pasting an image
+  const insertImage = async (file: File) => {
+    const paper = paperRef.current;
+    if (!paper) return;
+    const { src, ratio } = await compressImage(file);
+    const W = paper.clientWidth;
+    const w = Math.min(0.6, 320 / W);
+    // Drop it into the visible part of the paper
+    const visibleTop = Math.max(0, -paper.getBoundingClientRect().top) + 90;
+    const y = Math.min(visibleTop, Math.max(0, paper.clientHeight - w * ratio * W - 20)) / W;
+    const id = uid();
+    // Read the latest page so two quick pastes do not overwrite each other
+    const images = usePlanner.getState().pages.find((p) => p.id === pageId)?.images ?? [];
+    updatePage(pageId, { images: [...images, { id, src, x: (1 - w) / 2, y, width: w, height: w * ratio, rotation: 0 }] });
+    setMode("type");
+    setSelectedImg(id);
+  };
+  const insertImageRef = useRef(insertImage);
+  insertImageRef.current = insertImage;
+
+  // Pasting an image anywhere on the Notebook (not only into the text) adds it to the page
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      if (e.defaultPrevented) return;
+      const t = e.target as HTMLElement | null;
+      if (t?.closest("input, textarea")) return;
+      const file = clipboardImage(e.clipboardData);
+      if (!file) return;
+      e.preventDefault();
+      insertImageRef.current(file);
+    };
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  }, []);
+
+  // Drawing tools sit above images, so leave image editing when switching to them
+  useEffect(() => {
+    if (mode !== "type") setSelectedImg(null);
+  }, [mode]);
   const [penIdx, setPenIdx] = useState(0);
   const paperTheme = usePlanner((s) => s.settings.paperTheme);
   const setPaperTheme = usePlanner((s) => s.setPaperTheme);
@@ -143,6 +192,7 @@ export function PageEditor({ pageId }: { pageId: string }) {
       const live = liveRef.current;
       // A last callback can arrive while the editor unmounts
       if (!main || !live) return;
+      setPaperW(paper.clientWidth);
       const dpr = window.devicePixelRatio || 1;
       const w = Math.round(paper.clientWidth * dpr);
       const h = Math.round(paper.clientHeight * dpr);
@@ -289,6 +339,18 @@ export function PageEditor({ pageId }: { pageId: string }) {
           <ModeBtn on={mode === "pencil"} onClick={() => setMode("pencil")} icon={<Pencil size={15} />} label="Pencil" />
           <ModeBtn on={mode === "marker"} onClick={() => setMode("marker")} icon={<Highlighter size={15} />} label="Marker" />
           <ModeBtn on={mode === "eraser"} onClick={() => setMode("eraser")} icon={<Eraser size={15} />} label="Eraser" />
+          <ModeBtn on={false} onClick={() => fileRef.current?.click()} icon={<ImagePlus size={15} />} label="Image" />
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) insertImage(file);
+            }}
+          />
           {(mode === "pencil" || mode === "marker") && (
             <div className="ml-1 flex items-center gap-1 border-l border-line pl-2">
               {(mode === "pencil" ? pens : MARKER_COLORS).map((c, i) => {
@@ -416,6 +478,7 @@ export function PageEditor({ pageId }: { pageId: string }) {
 
       <div
         ref={paperRef}
+        onPointerDown={() => setSelectedImg(null)}
         className={cn(
           "relative mt-2.5 overflow-hidden rounded-[22px] ring-1 ring-line transition-colors duration-300",
           darkPaper ? "bg-[#23262c] text-[#e9e7e2] [--paper-rule:rgba(255,255,255,0.07)]" : "bg-[#fbfaf7] text-[#1f1d1b] [--paper-rule:rgba(31,29,27,0.09)]",
@@ -447,7 +510,9 @@ export function PageEditor({ pageId }: { pageId: string }) {
             // Pasted HTML could carry scripts or tracking markup; keep only plain text
             onPaste={(e) => {
               e.preventDefault();
-              document.execCommand("insertText", false, e.clipboardData.getData("text/plain"));
+              const file = clipboardImage(e.clipboardData);
+              if (file) insertImage(file);
+              else document.execCommand("insertText", false, e.clipboardData.getData("text/plain"));
             }}
             onDrop={(e) => e.preventDefault()}
             className={cn(
@@ -464,6 +529,14 @@ export function PageEditor({ pageId }: { pageId: string }) {
             }}
           />
         </div>
+        <NoteImages
+          images={page.images ?? []}
+          paperRef={paperRef}
+          paperW={paperW}
+          selectedId={selectedImg}
+          onSelect={setSelectedImg}
+          onChange={(images) => updatePage(pageId, { images })}
+        />
         <canvas ref={mainRef} className="pointer-events-none absolute inset-0 size-full" aria-hidden />
         <canvas
           ref={liveRef}
