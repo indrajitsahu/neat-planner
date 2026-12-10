@@ -9,6 +9,7 @@ import { usePlanner } from "@/store";
 import { TABS } from "@/lib/tabs";
 import { cn } from "@/lib/utils";
 import { PebbleLogo } from "./PebbleLogo";
+import { useCurrency } from "@/lib/fx";
 
 function TabLinks({ layoutId, className }: { layoutId: string; className?: string }) {
   const pathname = usePathname();
@@ -84,7 +85,7 @@ function ProfileMenu() {
 
 export function TopNav() {
   const theme = usePlanner((s) => s.settings.theme);
-  const currency = usePlanner((s) => s.settings.currency);
+  const { currency, rate, live } = useCurrency();
   const setTheme = usePlanner((s) => s.setTheme);
   const setCurrency = usePlanner((s) => s.setCurrency);
 
@@ -109,6 +110,7 @@ export function TopNav() {
               type="button"
               onClick={() => setCurrency(currency === "INR" ? "USD" : "INR")}
               aria-label={`Currency: ${currency}. Switch currency`}
+              title={`1 USD = ${rate.toFixed(2)} INR${live ? "" : " (offline estimate)"}`}
               className="glass-strong h-9 min-w-9 rounded-full px-3 text-[13px] font-semibold"
             >
               {currency === "INR" ? "₹" : "$"}

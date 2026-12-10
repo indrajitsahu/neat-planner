@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Outfit } from "next/font/google";
 import "./globals.css";
+import { paletteBootScript } from "@/lib/themes";
 
 const outfit = Outfit({ subsets: ["latin"], variable: "--font-outfit" });
 
@@ -16,8 +17,8 @@ export const viewport: Viewport = {
   ],
 };
 
-// Applies the saved theme before first paint to avoid a light/dark flash.
-const themeScript = `try{var s=JSON.parse(localStorage.getItem("planner-pebble")||"{}");if(s.state&&s.state.settings&&s.state.settings.theme==="dark")document.documentElement.classList.add("dark")}catch(e){}`;
+// Applies the saved colour theme before first paint to avoid a flash.
+const themeScript = paletteBootScript("planner-pebble");
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

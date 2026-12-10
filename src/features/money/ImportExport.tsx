@@ -3,7 +3,8 @@
 import { useMemo, useState } from "react";
 import { Download, Upload } from "lucide-react";
 import { usePlanner } from "@/store";
-import { EXPENSE_CATEGORIES, categoryMeta, formatMoney, guessCategory, type Range } from "@/lib/money";
+import { EXPENSE_CATEGORIES, categoryMeta, guessCategory, type Range } from "@/lib/money";
+import { formatAmount, useCurrency } from "@/lib/fx";
 import { fmt, toISO } from "@/lib/date";
 import type { Expense, ExpenseCategory, ISODate } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -68,7 +69,7 @@ export function ImportExportModal({ open, onClose, range }: { open: boolean; onC
 }
 
 function ImportPane({ onDone }: { onDone: () => void }) {
-  const currency = usePlanner((s) => s.settings.currency);
+  const { currency, toBase } = useCurrency();
   const importExpenses = usePlanner((s) => s.importExpenses);
   const [fileName, setFileName] = useState("");
   const [sheets, setSheets] = useState<Sheet[]>([]);
@@ -255,7 +256,7 @@ function ImportPane({ onDone }: { onDone: () => void }) {
               {parsedRows.slice(0, 6).map((r, i) => (
                 <tr key={i} className={cn("border-t border-line", !r.ok && "text-danger/80")}>
                   <td className="px-3 py-2 tabular-nums">{r.date ? fmt(r.date, { month: "short", day: "numeric", year: "numeric" }) : "?"}</td>
-                  <td className="px-3 py-2 tabular-nums">{r.amount !== undefined ? formatMoney(r.amount, currency) : "?"}</td>
+                  <td className="px-3 py-2 tabular-nums">{r.amount !== undefined ? formatAmount(r.amount, currency) : "?"}</td>
                   <td className="max-w-48 truncate px-3 py-2">{r.note ?? "-"}</td>
                   <td className="px-3 py-2">{categoryMeta(r.category).label}</td>
                 </tr>
@@ -270,7 +271,7 @@ function ImportPane({ onDone }: { onDone: () => void }) {
         disabled={valid_.length === 0}
         onClick={() => {
           importExpenses(
-            valid_.map((r) => ({ date: r.date!, amount: r.amount!, note: r.note, category: r.category }) satisfies Omit<Expense, "id">),
+            valid_.map((r) => ({ date: r.date!, amount: toBase(r.amount!), note: r.note, category: r.category }) satisfies Omit<Expense, "id">),
           );
           onDone();
         }}
@@ -286,6 +287,7 @@ function ExportPane({ range }: { range: Range }) {
   const bills = usePlanner((s) => s.bills);
   const incomes = usePlanner((s) => s.incomes);
   const [scope, setScope] = useState<"This period" | "All time">("This period");
+  const { toDisplay } = useCurrency();
   const [busy, setBusy] = useState(false);
 
   const inScope = <T extends { date: ISODate }>(list: T[]) =>
@@ -297,7 +299,7 @@ function ExportPane({ range }: { range: Range }) {
   const download = async (kind: "xlsx" | "csv") => {
     setBusy(true);
     const XLSX = await import("xlsx");
-    const expRows = exp.map((e) => ({ Date: e.date, Amount: e.amount, Note: e.note ?? "", Category: categoryMeta(e.category).label }));
+    const expRows = exp.map((e) => ({ Date: e.date, Amount: toDisplay(e.amount), Note: e.note ?? "", Category: categoryMeta(e.category).label }));
     if (kind === "csv") {
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(expRows), "Expenses");
@@ -308,13 +310,13 @@ function ExportPane({ range }: { range: Range }) {
       XLSX.utils.book_append_sheet(
         wb,
         XLSX.utils.json_to_sheet(
-          bills.map((b) => ({ Bill: b.name, Amount: b.amount, "Due day": b.dueDay, Category: categoryMeta(b.category).label, "Paid months": b.paidMonths.join(", ") })),
+          bills.map((b) => ({ Bill: b.name, Amount: toDisplay(b.amount), "Due day": b.dueDay, Category: categoryMeta(b.category).label, "Paid months": b.paidMonths.join(", ") })),
         ),
         "Bills",
       );
       XLSX.utils.book_append_sheet(
         wb,
-        XLSX.utils.json_to_sheet(inc.map((i) => ({ Date: i.date, Source: i.source, Label: i.label, Amount: i.amount }))),
+        XLSX.utils.json_to_sheet(inc.map((i) => ({ Date: i.date, Source: i.source, Label: i.label, Amount: toDisplay(i.amount) }))),
         "Income",
       );
       XLSX.writeFile(wb, `money_${suffix}.xlsx`);

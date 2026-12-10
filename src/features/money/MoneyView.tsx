@@ -4,17 +4,18 @@ import { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { FileSpreadsheet, Plus } from "lucide-react";
 import { Bar, BarChart, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { useCurrency } from "@/lib/fx";
+import { DailyTrend } from "./DailyTrend";
 import { usePlanner } from "@/store";
 import { addDays, addMonths, fmt, startOfMonth, todayISO, weekDays, weekRangeLabel } from "@/lib/date";
 import {
   EXPENSE_CATEGORIES,
   billsInRange,
   categoryMeta,
-  formatMoney,
   monthKey,
   type Range,
 } from "@/lib/money";
-import type { Currency, ExpenseCategory, ISODate } from "@/lib/types";
+import type { ExpenseCategory, ISODate } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import {
   Card,
@@ -60,7 +61,7 @@ function useMoney(range: Range) {
 export function MoneyView() {
   const date = usePlanner((s) => s.selectedDate);
   const setDate = usePlanner((s) => s.setSelectedDate);
-  const currency = usePlanner((s) => s.settings.currency);
+  const { money } = useCurrency();
   const [mode, setMode] = useState<"Month" | "Week">("Month");
   const [ioOpen, setIoOpen] = useState(false);
   const today = todayISO();
@@ -74,7 +75,6 @@ export function MoneyView() {
     return { start, end: addDays(addMonths(start, 1), -1) };
   }, [mode, date]);
   const m = useMoney(range);
-  const money = (n: number) => formatMoney(n, currency);
 
   return (
     <div className="space-y-4">
@@ -105,7 +105,7 @@ export function MoneyView() {
         <IncomeCard range={range} m={m} money={money} />
       </div>
 
-      <WhereItWent m={m} money={money} currency={currency} />
+      <WhereItWent m={m} money={money} />
 
       <ImportExportModal open={ioOpen} onClose={() => setIoOpen(false)} range={range} />
     </div>
@@ -187,6 +187,7 @@ function SpendingCard({ range, m, money }: { range: Range; m: M; money: Money })
   const [date, setDate] = useState(defaultDate);
   const [category, setCategory] = useState<ExpenseCategory>("groceries");
   const [editingId, setEditingId] = useState<string | null>(null);
+  const { toBase, toDisplay } = useCurrency();
 
   return (
     <Card>
@@ -197,7 +198,7 @@ function SpendingCard({ range, m, money }: { range: Range; m: M; money: Money })
           e.preventDefault();
           const value = Number(amount);
           if (!(value > 0)) return;
-          add({ amount: value, note: note.trim() || undefined, date, category });
+          add({ amount: toBase(value), note: note.trim() || undefined, date, category });
           setAmount("");
           setNote("");
         }}
@@ -250,11 +251,11 @@ function SpendingCard({ range, m, money }: { range: Range; m: M; money: Money })
                       ev.preventDefault();
                       const f = new FormData(ev.currentTarget);
                       const value = Number(f.get("amount"));
-                      if (value > 0) update(e.id, { amount: value, note: String(f.get("note")).trim() || undefined });
+                      if (value > 0) update(e.id, { amount: toBase(value), note: String(f.get("note")).trim() || undefined });
                       setEditingId(null);
                     }}
                   >
-                    <input name="amount" type="number" step="0.01" defaultValue={e.amount} autoFocus className={cn(inputCls, "h-8 w-24")} />
+                    <input name="amount" type="number" step="0.01" defaultValue={toDisplay(e.amount)} autoFocus className={cn(inputCls, "h-8 w-24")} />
                     <input name="note" defaultValue={e.note} placeholder="Note" className={cn(inputCls, "h-8")} />
                     <button type="submit" className="h-8 rounded-lg bg-inverse px-2.5 text-xs font-semibold text-on-inverse">
                       Save
@@ -292,6 +293,7 @@ function BillsCard({ m, money }: { m: M; money: Money }) {
   const del = usePlanner((s) => s.deleteBill);
   const add = usePlanner((s) => s.addBill);
   const [open, setOpen] = useState(false);
+  const { toBase } = useCurrency();
   const today = todayISO();
   const paid = m.billOcc.filter((o) => o.bill.paidMonths.includes(o.month)).length;
 
@@ -316,7 +318,7 @@ function BillsCard({ m, money }: { m: M; money: Money }) {
             const amount = Number(f.get("amount"));
             const dueDay = Number(f.get("dueDay"));
             if (!name || !(amount > 0) || !(dueDay >= 1 && dueDay <= 31)) return;
-            add({ name, amount, dueDay, category: f.get("category") as ExpenseCategory });
+            add({ name, amount: toBase(amount), dueDay, category: f.get("category") as ExpenseCategory });
             e.currentTarget.reset();
             setOpen(false);
           }}
@@ -385,6 +387,7 @@ function IncomeCard({ range, m, money }: { range: Range; m: M; money: Money }) {
   const del = usePlanner((s) => s.deleteIncome);
   const [open, setOpen] = useState(false);
   const sources = [...new Set(incomes.map((i) => i.source))];
+  const { toBase } = useCurrency();
   const today = todayISO();
 
   return (
@@ -407,7 +410,7 @@ function IncomeCard({ range, m, money }: { range: Range; m: M; money: Money }) {
             const source = String(f.get("source")).trim();
             const amount = Number(f.get("amount"));
             if (!source || !(amount > 0)) return;
-            add({ source, label: String(f.get("label")).trim() || "Income", amount, date: String(f.get("date")) });
+            add({ source, label: String(f.get("label")).trim() || "Income", amount: toBase(amount), date: String(f.get("date")) });
             e.currentTarget.reset();
             setOpen(false);
           }}
@@ -455,12 +458,12 @@ function IncomeCard({ range, m, money }: { range: Range; m: M; money: Money }) {
   );
 }
 
-function WhereItWent({ m, money, currency }: { m: M; money: Money; currency: Currency }) {
-  const [chart, setChart] = useState<"Donut" | "Bars">("Donut");
+function WhereItWent({ m, money }: { m: M; money: Money }) {
+  const [chart, setChart] = useState<"Donut" | "Bars" | "Daily trend">("Donut");
   const data = m.categories.map((c) => ({ name: c.label, value: c.amount, color: c.color }));
   const tooltip = (
     <Tooltip
-      formatter={(v) => formatMoney(Number(v), currency)}
+      formatter={(v) => money(Number(v))}
       contentStyle={{
         background: "var(--glass-strong)",
         border: "1px solid var(--glass-border)",
@@ -476,8 +479,10 @@ function WhereItWent({ m, money, currency }: { m: M; money: Money; currency: Cur
 
   return (
     <Card>
-      <CardHeader title="Where it went" action={<Segmented value={chart} options={["Donut", "Bars"] as const} onChange={setChart} />} />
-      {data.length === 0 ? (
+      <CardHeader title="Where it went" action={<Segmented value={chart} options={["Donut", "Bars", "Daily trend"] as const} onChange={setChart} />} />
+      {chart === "Daily trend" ? (
+        <DailyTrend />
+      ) : data.length === 0 ? (
         <p className="text-sm text-ink-faint">Nothing spent in this period.</p>
       ) : (
         <div className="grid items-center gap-6 md:grid-cols-[1fr_1.2fr]">

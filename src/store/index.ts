@@ -6,10 +6,12 @@ import { createPhase3Seed, createSeed } from "@/lib/seed";
 import { RESTOCK_LIST_ID, phase3Actions, type Phase3Actions } from "./phase3";
 import { todayISO } from "@/lib/date";
 import { uid } from "@/lib/utils";
+import { DEFAULT_PALETTE } from "@/lib/themes";
 import type {
   CalendarEvent,
   Currency,
   DayMeta,
+  PaperTheme,
   ISODate,
   MoodLog,
   PlannerData,
@@ -25,7 +27,7 @@ import type {
 } from "@/lib/types";
 
 export const STORAGE_KEY = "planner-pebble";
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 
 interface UIState {
   selectedDate: ISODate;
@@ -39,6 +41,9 @@ interface Actions {
   setTheme: (theme: Theme) => void;
   setCurrency: (currency: Currency) => void;
   setDayMeta: (date: ISODate, patch: Partial<DayMeta>) => void;
+  setPalette: (id: string, theme: Theme) => void;
+  setPaperTheme: (p: PaperTheme) => void;
+  setFitnessPlan: (weekday: number, text: string) => void;
 
   // Work
   addTask: (task: Omit<WorkTask, "id" | "createdAt" | "done">) => void;
@@ -115,8 +120,12 @@ export const usePlanner = create<PlannerStore>()(
       hydrated: false,
 
       setSelectedDate: (selectedDate) => set({ selectedDate }),
-      setTheme: (theme) => set((s) => ({ settings: { ...s.settings, theme } })),
+      setTheme: (theme) => set((s) => ({ settings: { ...s.settings, theme, palette: DEFAULT_PALETTE } })),
       setCurrency: (currency) => set((s) => ({ settings: { ...s.settings, currency } })),
+      setPalette: (palette, theme) => set((s) => ({ settings: { ...s.settings, palette, theme } })),
+      setPaperTheme: (paperTheme) => set((s) => ({ settings: { ...s.settings, paperTheme } })),
+      setFitnessPlan: (i, text) =>
+        set((s) => ({ settings: { ...s.settings, fitnessPlan: s.settings.fitnessPlan.map((t, j) => (j === i ? text : t)) } })),
       setDayMeta: (date, patch) =>
         set((s) => ({ dayMeta: { ...s.dayMeta, [date]: { ...s.dayMeta[date], ...patch } } })),
 
@@ -124,7 +133,7 @@ export const usePlanner = create<PlannerStore>()(
         set((s) => ({ tasks: [...s.tasks, { ...task, id: uid(), done: false, createdAt: Date.now() }] })),
       updateTask: (id, patch) => set((s) => ({ tasks: patchById(s.tasks, id, patch) })),
       toggleTask: (id) =>
-        set((s) => ({ tasks: s.tasks.map((t) => (t.id === id ? { ...t, done: !t.done } : t)) })),
+        set((s) => ({ tasks: s.tasks.map((t) => (t.id === id ? { ...t, done: !t.done, inProgress: false } : t)) })),
       copyTask: (id, date) =>
         set((s) => {
           const t = s.tasks.find((x) => x.id === id);
@@ -274,7 +283,12 @@ export const usePlanner = create<PlannerStore>()(
           const p3 = createPhase3Seed(todayISO());
           for (const key of Object.keys(p3) as (keyof typeof p3)[]) {
             if (!old[key]?.length) (s as unknown as Record<string, unknown>)[key] = p3[key];
-          }        }
+          }
+        }
+        if (version < 4) {
+          // 4 priority levels became 5; "none" maps to the lowest
+          s.tasks = s.tasks.map((t) => ((t.priority as string) === "none" ? { ...t, priority: "low" } : t));
+        }
         return s;
       },
       onRehydrateStorage: () => () => {

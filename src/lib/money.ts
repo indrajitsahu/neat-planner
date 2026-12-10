@@ -1,5 +1,5 @@
 import { addDays, fromISO, toISO } from "./date";
-import type { Bill, Currency, ExpenseCategory, ISODate } from "./types";
+import type { Bill, ExpenseCategory, ISODate } from "./types";
 
 export const EXPENSE_CATEGORIES: { key: ExpenseCategory; label: string; color: string; keywords: string[] }[] = [
   { key: "groceries", label: "Groceries", color: "#6fa86b", keywords: ["grocer", "food", "supermarket", "vegetable"] },
@@ -22,13 +22,6 @@ export const guessCategory = (text: string, fallback: ExpenseCategory): ExpenseC
   if (exact) return exact.key;
   return EXPENSE_CATEGORIES.find((c) => c.keywords.some((k) => t.includes(k)))?.key ?? fallback;
 };
-
-export const formatMoney = (amount: number, currency: Currency, compact = false) =>
-  new Intl.NumberFormat(currency === "INR" ? "en-IN" : "en-US", {
-    style: "currency",
-    currency,
-    maximumFractionDigits: compact || Number.isInteger(amount) ? 0 : 2,
-  }).format(amount);
 
 export const monthKey = (iso: ISODate) => iso.slice(0, 7);
 

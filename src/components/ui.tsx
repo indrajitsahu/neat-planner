@@ -250,12 +250,14 @@ export function Modal({
   title,
   children,
   width = "max-w-md",
+  overlayClassName,
 }: {
   open: boolean;
   onClose: () => void;
   title: ReactNode;
   children: ReactNode;
   width?: string;
+  overlayClassName?: string;
 }) {
   useEffect(() => {
     if (!open) return;
@@ -269,7 +271,7 @@ export function Modal({
     <AnimatePresence>
       {open && (
         <motion.div
-          className="fixed inset-0 z-50 grid place-items-end bg-black/25 p-3 backdrop-blur-sm sm:place-items-center"
+          className={cn("fixed inset-0 z-50 grid place-items-end bg-black/25 p-3 backdrop-blur-sm sm:place-items-center", overlayClassName)}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}

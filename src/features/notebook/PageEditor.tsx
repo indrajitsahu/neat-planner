@@ -23,12 +23,20 @@ import {
 } from "lucide-react";
 import { usePlanner } from "@/store";
 import { cn } from "@/lib/utils";
+import { paletteById } from "@/lib/themes";
+import type { PaperTheme } from "@/lib/types";
 import { RowMenu } from "@/components/ui";
 
 type Mode = "type" | "pencil" | "marker" | "eraser";
 type Pt = { x: number; y: number; p: number };
 
 const PEN_COLORS = ["#1f1d1b", "#c9453e", "#2f6fb3", "#2f8f5f", "#b8742a"];
+const PEN_COLORS_DARK = ["#ecebe7", "#ff8a80", "#82b8ff", "#7fdca6", "#f2bd77"];
+const PAPER_OPTIONS: { value: PaperTheme; label: string }[] = [
+  { value: "light", label: "Light paper" },
+  { value: "dark", label: "Dark paper" },
+  { value: "auto", label: "Auto" },
+];
 const MARKER_COLORS = ["#ffd84d", "#8fe0a0", "#ffadc6", "#9fd3ff"];
 const TEXT_COLORS = ["#1f1d1b", "#c9453e", "#2f6fb3", "#2f8f5f", "#b8742a", "#7a5cc2"];
 const HILITE_COLORS = ["#fff1a8", "#c9f2d2", "#ffd6e3", "#d4ecff", "transparent"];
@@ -47,7 +55,14 @@ export function PageEditor({ pageId }: { pageId: string }) {
   const liveRef = useRef<HTMLCanvasElement>(null);
 
   const [mode, setMode] = useState<Mode>("type");
-  const [penColor, setPenColor] = useState(PEN_COLORS[0]);
+  const [penIdx, setPenIdx] = useState(0);
+  const paperTheme = usePlanner((s) => s.settings.paperTheme);
+  const setPaperTheme = usePlanner((s) => s.setPaperTheme);
+  const appDark = usePlanner((s) => (paletteById(s.settings.palette).mode ?? s.settings.theme) === "dark");
+  // Paper follows its own setting; "auto" follows the app theme. Only the page changes, not the app chrome.
+  const darkPaper = paperTheme === "dark" || (paperTheme === "auto" && appDark);
+  const pens = darkPaper ? PEN_COLORS_DARK : PEN_COLORS;
+  const penColor = pens[penIdx];
   const [markerColor, setMarkerColor] = useState(MARKER_COLORS[0]);
   const [empty, setEmpty] = useState(true);
   const [active, setActive] = useState<string[]>([]);
@@ -270,7 +285,7 @@ export function PageEditor({ pageId }: { pageId: string }) {
           <ModeBtn on={mode === "eraser"} onClick={() => setMode("eraser")} icon={<Eraser size={15} />} label="Eraser" />
           {(mode === "pencil" || mode === "marker") && (
             <div className="ml-1 flex items-center gap-1 border-l border-line pl-2">
-              {(mode === "pencil" ? PEN_COLORS : MARKER_COLORS).map((c) => {
+              {(mode === "pencil" ? pens : MARKER_COLORS).map((c, i) => {
                 const selected = (mode === "pencil" ? penColor : markerColor) === c;
                 return (
                   <button
@@ -278,7 +293,7 @@ export function PageEditor({ pageId }: { pageId: string }) {
                     type="button"
                     aria-label={`Colour ${c}`}
                     aria-pressed={selected}
-                    onClick={() => (mode === "pencil" ? setPenColor(c) : setMarkerColor(c))}
+                    onClick={() => (mode === "pencil" ? setPenIdx(i) : setMarkerColor(c))}
                     className={cn("size-6 rounded-full border border-black/10 transition", selected && "ring-2 ring-accent ring-offset-1 ring-offset-[var(--glass-strong)]")}
                     style={{ background: c }}
                   />
@@ -287,6 +302,19 @@ export function PageEditor({ pageId }: { pageId: string }) {
             </div>
           )}
           <div className="ml-auto flex items-center gap-0.5">
+            <select
+              value={paperTheme}
+              onChange={(e) => setPaperTheme(e.target.value as PaperTheme)}
+              aria-label="Paper theme"
+              title="Paper theme"
+              className="mr-1 h-8 rounded-full border border-line bg-glass-strong px-2.5 text-xs font-medium outline-none"
+            >
+              {PAPER_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
             <ToolBtn label={drawing ? "Undo drawing" : "Undo"} onClick={undo}>
               <Undo2 size={15} />
             </ToolBtn>
@@ -387,18 +415,21 @@ export function PageEditor({ pageId }: { pageId: string }) {
 
       <div
         ref={paperRef}
-        className="relative overflow-hidden rounded-[28px] bg-[#fbfaf7] text-[#1f1d1b] shadow-[var(--glass-shadow)] dark:bg-[#ebe8e2]"
+        className={cn(
+          "relative overflow-hidden rounded-[28px] shadow-[var(--glass-shadow)] transition-colors duration-300",
+          darkPaper ? "bg-[#23262c] text-[#e9e7e2] [--paper-rule:rgba(255,255,255,0.07)]" : "bg-[#fbfaf7] text-[#1f1d1b] [--paper-rule:rgba(31,29,27,0.09)]",
+        )}
       >
         <input
           value={page.title}
           onChange={(e) => updatePage(pageId, { title: e.target.value })}
           placeholder="Untitled"
           aria-label="Page title"
-          className="block w-full bg-transparent px-6 pt-7 text-3xl font-semibold tracking-tight outline-none placeholder:text-[#1f1d1b]/30 sm:px-10"
+          className="block w-full bg-transparent px-6 pt-7 text-3xl font-semibold tracking-tight outline-none placeholder:text-current placeholder:opacity-30 sm:px-10"
         />
         <div className="relative">
           {empty && (
-            <p className="pointer-events-none absolute left-6 text-[#1f1d1b]/35 sm:left-10" style={{ top: PAD, lineHeight: `${LINE}px` }}>
+            <p className="pointer-events-none absolute left-6 opacity-35 sm:left-10" style={{ top: PAD, lineHeight: `${LINE}px` }}>
               Start writing...
             </p>
           )}
@@ -422,12 +453,12 @@ export function PageEditor({ pageId }: { pageId: string }) {
               "min-h-[62vh] px-6 pb-16 text-[16px] outline-none sm:px-10",
               "[&_h1]:text-[28px] [&_h1]:font-semibold [&_h1]:leading-[64px] [&_h2]:text-xl [&_h2]:font-semibold",
               "[&_ul]:list-disc [&_ul]:pl-6 [&_ol]:list-decimal [&_ol]:pl-6",
-              "[&_hr]:my-[15px] [&_hr]:border-[#1f1d1b]/25",
+              "[&_hr]:my-[15px] [&_hr]:border-current [&_hr]:opacity-25",
             )}
             style={{
               paddingTop: PAD,
               lineHeight: `${LINE}px`,
-              backgroundImage: `repeating-linear-gradient(to bottom, transparent 0 ${LINE - 1}px, rgba(31,29,27,0.09) ${LINE - 1}px ${LINE}px)`,
+              backgroundImage: `repeating-linear-gradient(to bottom, transparent 0 ${LINE - 1}px, var(--paper-rule) ${LINE - 1}px ${LINE}px)`,
               backgroundPosition: `0 ${PAD}px`,
             }}
           />

@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { AnimatePresence } from "framer-motion";
+import { ListChecks, Plus, Trash2 } from "lucide-react";
+import { TaskRow } from "@/features/work/WorkView";
 import { usePlanner } from "@/store";
 import { addMonths, fmt, formatTime, monthGrid, startOfMonth, todayISO } from "@/lib/date";
 import { averageMood } from "@/lib/mood";
@@ -19,8 +21,18 @@ export function CalendarView() {
   const setSelected = usePlanner((s) => s.setSelectedDate);
   const events = usePlanner((s) => s.events);
   const moodLogs = usePlanner((s) => s.moodLogs);
+  const tasks = usePlanner((s) => s.tasks);
   const [month, setMonth] = useState(startOfMonth(selected));
   const [dayOpen, setDayOpen] = useState(false);
+  const [tasksDay, setTasksDay] = useState<ISODate | null>(null);
+  const tasksByDay = useMemo(() => {
+    const m = new Map<ISODate, { total: number; done: number }>();
+    for (const t of tasks) {
+      const c = m.get(t.date) ?? { total: 0, done: 0 };
+      m.set(t.date, { total: c.total + 1, done: c.done + (t.done ? 1 : 0) });
+    }
+    return m;
+  }, [tasks]);
   const today = todayISO();
 
   const grid = useMemo(() => monthGrid(month), [month]);
@@ -64,16 +76,21 @@ export function CalendarView() {
             const list = byDay.get(d) ?? [];
             const mood = averageMood(moodLogs[d]);
             const moodCount = moodLogs[d]?.length ?? 0;
+            const dayTasks = tasksByDay.get(d);
             return (
-              <button
+              <div
                 key={d}
-                type="button"
-                onClick={() => openDay(d)}
                 className={cn(
-                  "flex min-h-16 flex-col gap-1 rounded-2xl p-1.5 text-left transition hover:bg-glass-strong sm:min-h-24 sm:p-2",
+                  "flex min-h-16 flex-col rounded-2xl transition hover:bg-glass-strong sm:min-h-24",
                   inMonth ? "bg-glass" : "opacity-45",
                   d === selected && "ring-2 ring-ink/15",
                 )}
+              >
+              <button
+                type="button"
+                onClick={() => openDay(d)}
+                aria-label={fmt(d, { weekday: "long", month: "long", day: "numeric" })}
+                className="flex flex-1 flex-col gap-1 p-1.5 text-left sm:p-2"
               >
                 <span className="flex items-center justify-between">
                   <span
@@ -111,6 +128,24 @@ export function CalendarView() {
                 )}
                 {list.length > 2 && <span className="hidden text-[10px] text-ink-faint sm:block">+{list.length - 2} more</span>}
               </button>
+              {dayTasks && (
+                <button
+                  type="button"
+                  onClick={() => setTasksDay(d)}
+                  aria-label={`${dayTasks.done} of ${dayTasks.total} tasks done. Open tasks`}
+                  className={cn(
+                    "mx-1 mb-1 flex items-center justify-center gap-1 rounded-lg px-1 py-0.5 text-[10px] font-medium transition sm:mx-1.5 sm:mb-1.5 sm:justify-start sm:text-[11px]",
+                    dayTasks.done === dayTasks.total ? "bg-sage/20 text-sage" : "bg-track text-ink-soft hover:text-ink",
+                  )}
+                >
+                  <ListChecks size={11} className="shrink-0" />
+                  <span className="tabular-nums">
+                    {dayTasks.done}/{dayTasks.total}
+                  </span>
+                  <span className="hidden sm:inline">task{dayTasks.total === 1 ? "" : "s"}</span>
+                </button>
+              )}
+              </div>
             );
           })}
         </div>
@@ -145,6 +180,14 @@ export function CalendarView() {
         )}
       </Card>
 
+      <Modal
+        open={tasksDay !== null}
+        onClose={() => setTasksDay(null)}
+        title={tasksDay ? `Tasks - ${fmt(tasksDay, { weekday: "long", month: "short", day: "numeric" })}` : ""}
+        width="max-w-lg"
+      >
+        {tasksDay && <DayTasks date={tasksDay} />}
+      </Modal>
       <Modal open={dayOpen} onClose={() => setDayOpen(false)} title={fmt(selected, { weekday: "long", month: "short", day: "numeric" })}>
         <DayDetail date={selected} />
       </Modal>
@@ -234,6 +277,29 @@ function DayDetail({ date }: { date: ISODate }) {
           </Link>
         </p>
       )}
+    </div>
+  );
+}
+
+function DayTasks({ date }: { date: ISODate }) {
+  const tasks = usePlanner((s) => s.tasks);
+  const list = tasks.filter((t) => t.date === date).sort((a, b) => (a.time ?? "99").localeCompare(b.time ?? "99") || a.createdAt - b.createdAt);
+  return (
+    <div className="space-y-3">
+      {list.length === 0 ? (
+        <p className="text-sm text-ink-faint">No tasks left on this day.</p>
+      ) : (
+        <ul>
+          <AnimatePresence initial={false}>
+            {list.map((t) => (
+              <TaskRow key={t.id} task={t} />
+            ))}
+          </AnimatePresence>
+        </ul>
+      )}
+      <Link href="/work" onClick={() => usePlanner.getState().setSelectedDate(date)} className="inline-block text-xs text-ink-soft underline underline-offset-2">
+        Open in Work
+      </Link>
     </div>
   );
 }

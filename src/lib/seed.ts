@@ -65,18 +65,26 @@ export function createSeed(today: ISODate): PlannerData {
   ];
 
   return {
-    settings: { theme: "light", currency: "INR", fitnessWeeklyGoal: 5, waterGoal: 8 },
+    settings: {
+      theme: "light",
+      currency: "INR",
+      fitnessWeeklyGoal: 5,
+      waterGoal: 8,
+      palette: "warm-stone",
+      paperTheme: "auto",
+      fitnessPlan: ["Strength - upper body", "Run 5k", "Yoga", "Strength - legs", "HIIT", "Long walk", "Rest"],
+    },
     dayMeta: {
       [today]: { subtitle: "Home day", selfCareTheme: "Recovery - wash day" },
       [d(1)]: { subtitle: "Office day", selfCareTheme: "Exfoliate night" },
     },
     tasks: [
       { id: "t1", title: "Planner edits", date: today, time: "10:00", priority: "high", done: true, createdAt: 1 },
-      { id: "t2", title: "Planner landing page", date: today, time: "14:00", priority: "high", done: false, createdAt: 2 },
+      { id: "t2", title: "Planner landing page", date: today, time: "14:00", priority: "critical", done: false, inProgress: true, createdAt: 2 },
       { id: "t3", title: "Switch to new automation for accounts", date: today, priority: "medium", done: true, createdAt: 3 },
       { id: "t4", title: "Write captions for the launch post", date: today, priority: "low", done: false, createdAt: 4 },
       { id: "t5", title: "Invoice follow-ups", date: d(-1), priority: "medium", done: false, createdAt: 5 },
-      { id: "t6", title: "Team sync notes", date: d(2), time: "11:00", priority: "none", done: false, createdAt: 6 },
+      { id: "t6", title: "Team sync notes", date: d(2), time: "11:00", priority: "low", done: false, createdAt: 6 },
     ],
     events: [
       { id: "e1", title: "Team meeting", date: d(1), time: "10:00" },

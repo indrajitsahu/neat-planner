@@ -6,13 +6,17 @@ export type Time = string; // "HH:mm", 24h
 
 export type Theme = "light" | "dark";
 export type Currency = "INR" | "USD";
-export type Priority = "high" | "medium" | "low" | "none";
+export type Priority = "low" | "medium" | "high" | "highest" | "critical";
+export type PaperTheme = "light" | "dark" | "auto";
 
 export interface Settings {
   theme: Theme;
   currency: Currency;
   fitnessWeeklyGoal: number;
   waterGoal: number;
+  palette: string; // colour theme id, see lib/themes.ts
+  paperTheme: PaperTheme;
+  fitnessPlan: string[]; // Mon..Sun plan text
 }
 
 // Mood (Apple Health "State of Mind" style, many timestamped entries per day)
@@ -40,6 +44,7 @@ export interface WorkTask {
   time?: Time; // undefined = Anytime
   priority: Priority;
   done: boolean;
+  inProgress?: boolean;
   createdAt: number;
 }
 

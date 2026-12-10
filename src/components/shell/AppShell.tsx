@@ -4,24 +4,27 @@ import { useEffect, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
 import { initPlannerStore, usePlanner } from "@/store";
+import { applyPalette } from "@/lib/themes";
 import { TopNav } from "./TopNav";
+import { Footer } from "./Footer";
 
 export function AppShell({ children }: { children: ReactNode }) {
   const hydrated = usePlanner((s) => s.hydrated);
   const theme = usePlanner((s) => s.settings.theme);
+  const palette = usePlanner((s) => s.settings.palette);
   const pathname = usePathname();
 
   useEffect(() => initPlannerStore(), []);
 
   useEffect(() => {
-    if (hydrated) document.documentElement.classList.toggle("dark", theme === "dark");
-  }, [theme, hydrated]);
+    if (hydrated) applyPalette(palette, theme);
+  }, [theme, palette, hydrated]);
 
   return (
     <>
       <div className="canvas-blobs" />
       <TopNav />
-      <main className="mx-auto max-w-[1240px] px-3 pb-28 pt-5 sm:px-6 lg:pb-12">
+      <main className="mx-auto max-w-[1240px] px-3 pb-6 pt-5 sm:px-6 lg:pb-8">
         {hydrated ? (
           <motion.div
             key={pathname}
@@ -35,6 +38,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="glass h-64 animate-pulse rounded-[28px]" aria-busy="true" />
         )}
       </main>
+      <Footer />
     </>
   );
 }

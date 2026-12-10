@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Plus } from "lucide-react";
 import { usePlanner } from "@/store";
-import { addDays, fmt, formatTime, parse12h, todayISO, weekDays, weekRangeLabel } from "@/lib/date";
+import { addDays, fmt, formatTime, todayISO, weekDays, weekRangeLabel } from "@/lib/date";
 import type { ISODate, Priority, WorkTask } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import {
@@ -22,11 +22,19 @@ import {
 } from "@/components/ui";
 
 export const PRIORITIES: { value: Priority; label: string; color: string }[] = [
-  { value: "high", label: "High", color: "var(--danger)" },
-  { value: "medium", label: "Medium", color: "#e0a25e" },
-  { value: "low", label: "Low", color: "var(--sky)" },
-  { value: "none", label: "None", color: "var(--ink-faint)" },
+  { value: "low", label: "Low", color: "#9fb4c9" },
+  { value: "medium", label: "Medium", color: "#8fb08c" },
+  { value: "high", label: "High", color: "#e0a25e" },
+  { value: "highest", label: "Highest", color: "#e07b4f" },
+  { value: "critical", label: "Critical", color: "#d64545" },
 ];
+type Status = "todo" | "progress" | "done";
+const STATUSES: { value: Status; label: string }[] = [
+  { value: "todo", label: "To do" },
+  { value: "progress", label: "In progress" },
+  { value: "done", label: "Done" },
+];
+const statusOf = (t: WorkTask): Status => (t.done ? "done" : t.inProgress ? "progress" : "todo");
 const priorityColor = (p: Priority) => PRIORITIES.find((x) => x.value === p)!.color;
 const sortTasks = (a: WorkTask, b: WorkTask) =>
   (a.time ?? "99").localeCompare(b.time ?? "99") || a.createdAt - b.createdAt;
@@ -97,20 +105,15 @@ function AgendaCard({ date, titleRef }: { date: ISODate; titleRef: React.RefObje
   const anytime = tasks.filter((t) => !t.time);
 
   const [title, setTitle] = useState("");
-  const [timeText, setTimeText] = useState("");
-  const [meridiem, setMeridiem] = useState<"AM" | "PM">("AM");
+  const [time, setTime] = useState("");
   const [priority, setPriority] = useState<Priority>("medium");
-  const [timeError, setTimeError] = useState(false);
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return titleRef.current?.focus();
-    const time = parse12h(timeText, meridiem);
-    if (timeText.trim() && !time) return setTimeError(true);
-    addTask({ title: title.trim(), date, time, priority });
+    addTask({ title: title.trim(), date, time: time || undefined, priority });
     setTitle("");
-    setTimeText("");
-    setTimeError(false);
+    setTime("");
     titleRef.current?.focus();
   };
 
@@ -130,25 +133,7 @@ function AgendaCard({ date, titleRef }: { date: ISODate; titleRef: React.RefObje
             aria-label="Task title"
             className={cn(inputCls, "h-11")}
           />
-          <input
-            value={timeText}
-            onChange={(e) => {
-              setTimeText(e.target.value);
-              setTimeError(false);
-            }}
-            placeholder="9:00"
-            aria-label="Time (optional)"
-            aria-invalid={timeError}
-            className={cn(inputCls, "h-11 w-20 text-center", timeError && "border-danger")}
-          />
-          <button
-            type="button"
-            onClick={() => setMeridiem((m) => (m === "AM" ? "PM" : "AM"))}
-            aria-label={`Switch to ${meridiem === "AM" ? "PM" : "AM"}`}
-            className="h-11 w-14 shrink-0 rounded-xl border border-line bg-glass-strong text-xs font-semibold"
-          >
-            {meridiem}
-          </button>
+          <input type="time" value={time} onChange={(e) => setTime(e.target.value)} aria-label="Time (optional)" className={cn(inputCls, "h-11 w-32")} />
         </div>
         <div className="flex flex-wrap gap-1.5">
           {PRIORITIES.map((p) => (
@@ -184,13 +169,15 @@ function TaskGroup({ label, tasks }: { label: string; tasks: WorkTask[] }) {
   );
 }
 
-function TaskRow({ task, showDate, action }: { task: WorkTask; showDate?: boolean; action?: React.ReactNode }) {
+export function TaskRow({ task, showDate, action }: { task: WorkTask; showDate?: boolean; action?: React.ReactNode }) {
   const toggle = usePlanner((s) => s.toggleTask);
   const update = usePlanner((s) => s.updateTask);
   const copy = usePlanner((s) => s.copyTask);
   const del = usePlanner((s) => s.deleteTask);
   const [editing, setEditing] = useState(false);
-  const tomorrow = addDays(task.date, 1);
+  const [moving, setMoving] = useState(false);
+  const tomorrow = addDays(todayISO() > task.date ? todayISO() : task.date, 1);
+  const status = statusOf(task);
 
   return (
     <motion.li
@@ -207,25 +194,32 @@ function TaskRow({ task, showDate, action }: { task: WorkTask; showDate?: boolea
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              const v = String(new FormData(e.currentTarget).get("title")).trim();
-              if (v) update(task.id, { title: v });
+              const f = new FormData(e.currentTarget);
+              const title = String(f.get("title")).trim();
+              update(task.id, {
+                ...(title && { title }),
+                time: String(f.get("time")) || undefined,
+                priority: f.get("priority") as Priority,
+              });
               setEditing(false);
             }}
-            className="flex gap-2"
+            className="flex flex-wrap gap-1.5"
           >
-            <input name="title" defaultValue={task.title} autoFocus onBlur={(e) => e.currentTarget.form?.requestSubmit()} className={cn(inputCls, "h-8")} />
-            <select
-              aria-label="Priority"
-              defaultValue={task.priority}
-              onChange={(e) => update(task.id, { priority: e.target.value as Priority })}
-              className={cn(inputCls, "h-8 w-24")}
-            >
+            <input name="title" defaultValue={task.title} autoFocus aria-label="Title" className={cn(inputCls, "h-8 min-w-40 flex-1")} />
+            <input name="time" type="time" defaultValue={task.time} aria-label="Time" className={cn(inputCls, "h-8 w-28")} />
+            <select name="priority" aria-label="Priority" defaultValue={task.priority} className={cn(inputCls, "h-8 w-28")}>
               {PRIORITIES.map((p) => (
                 <option key={p.value} value={p.value}>
                   {p.label}
                 </option>
               ))}
             </select>
+            <button type="submit" className="h-8 rounded-lg bg-inverse px-2.5 text-xs font-semibold text-on-inverse">
+              Save
+            </button>
+            <button type="button" onClick={() => setEditing(false)} className="h-8 px-1.5 text-xs text-ink-soft">
+              Cancel
+            </button>
           </form>
         ) : (
           <>
@@ -241,17 +235,52 @@ function TaskRow({ task, showDate, action }: { task: WorkTask; showDate?: boolea
             )}
           </>
         )}
+        {moving && (
+          <div className="mt-1.5 flex items-center gap-1.5">
+            <input
+              type="date"
+              autoFocus
+              defaultValue={task.date}
+              aria-label="Move to date"
+              onChange={(e) => {
+                if (!e.target.value) return;
+                update(task.id, { date: e.target.value });
+                setMoving(false);
+              }}
+              className={cn(inputCls, "h-8 w-40")}
+            />
+            <button type="button" onClick={() => setMoving(false)} className="text-xs text-ink-soft">
+              Cancel
+            </button>
+          </div>
+        )}
       </div>
       {action ?? (
-        <span className={cn("rounded-full px-2.5 py-1 text-[11px]", task.done ? "bg-sage/20 text-sage" : "bg-track text-ink-soft")}>
-          {task.done ? "Done" : "To do"}
-        </span>
+        <select
+          value={status}
+          aria-label={`Status of ${task.title}`}
+          onChange={(e) => {
+            const v = e.target.value as Status;
+            update(task.id, { done: v === "done", inProgress: v === "progress" });
+          }}
+          className={cn(
+            "h-7 shrink-0 cursor-pointer appearance-none rounded-full border-0 px-2.5 text-center text-[11px] font-medium outline-none",
+            status === "done" ? "bg-sage/20 text-sage" : status === "progress" ? "bg-sky/20 text-sky" : "bg-track text-ink-soft",
+          )}
+        >
+          {STATUSES.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
       )}
       <RowMenu
         items={[
           { label: "Edit", onClick: () => setEditing(true) },
-          { label: "Move to next day", onClick: () => update(task.id, { date: tomorrow }) },
-          { label: "Copy to next day", onClick: () => copy(task.id, tomorrow) },
+          { label: "Move to tomorrow", onClick: () => update(task.id, { date: tomorrow }) },
+          { label: "Move to date...", onClick: () => setMoving(true) },
+          { label: "Copy to next day", onClick: () => copy(task.id, addDays(task.date, 1)) },
           { label: "Delete", danger: true, onClick: () => del(task.id) },
         ]}
       />

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { motion } from "framer-motion";
 import { Minus, Plus, Trash2 } from "lucide-react";
 import { usePlanner } from "@/store";
 import {
@@ -17,6 +18,7 @@ import {
 } from "@/lib/date";
 import type { ISODate, Workout } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { GoalCelebration, MomentumChart, WeeklyPlan, useStreaks, weekdayIndex } from "./Momentum";
 import {
   Card,
   CardHeader,
@@ -69,6 +71,7 @@ export function FitnessView() {
         </IconButton>
       </div>
 
+      <GoalCelebration />
       <KpiBanner date={date} />
 
       <div className="grid items-start gap-4 lg:grid-cols-[1.7fr_1fr]">
@@ -76,8 +79,10 @@ export function FitnessView() {
         <div className="space-y-4">
           <TodaysWorkouts date={date} onAdd={() => openAdd(date)} />
           <TrainingDays date={date} />
+          <WeeklyPlan date={date} />
         </div>
       </div>
+      <MomentumChart />
 
       <Modal open={draft.open} onClose={() => setDraft((d) => ({ ...d, open: false }))} title={draft.editing ? "Edit workout" : "Add workout"}>
         <WorkoutForm draft={draft} onDone={() => setDraft((d) => ({ ...d, open: false }))} />
@@ -103,23 +108,15 @@ function KpiBanner({ date }: { date: ISODate }) {
     const done = week.filter((w) => w.done);
     const activeDays = new Set(done.map((w) => w.date)).size;
     const minutes = done.reduce((a, w) => a + w.durationMin, 0);
-    // Streak: consecutive weeks with at least one done workout. The current week
-    // does not break the streak until it is over.
-    const hasDone = (weekStart: ISODate) =>
-      workouts.some((w) => w.done && w.date >= weekStart && w.date <= addDays(weekStart, 6));
-    let streak = 0;
-    let cursor = days[0];
-    if (!hasDone(cursor)) cursor = addDays(cursor, -7);
-    while (hasDone(cursor) && streak < 520) {
-      streak++;
-      cursor = addDays(cursor, -7);
-    }
-    return { planned: week.length, done: done.length, activeDays, minutes, streak };
+    return { planned: week.length, done: done.length, activeDays, minutes };
   }, [workouts, date]);
+  const streak = useStreaks();
+  const days = (n: number) => `${n} day${n === 1 ? "" : "s"}`;
 
   const metrics = [
+    { label: "Current streak", value: days(streak.current) },
+    { label: "Best streak", value: days(streak.best) },
     { label: "Total time", value: stats.minutes ? fmtDuration(stats.minutes) : "-" },
-    { label: "Week streak", value: `${stats.streak} week${stats.streak === 1 ? "" : "s"}` },
     { label: "Active days", value: `${stats.activeDays}/7` },
   ];
 
@@ -145,7 +142,7 @@ function KpiBanner({ date }: { date: ISODate }) {
         </p>
       </div>
       <div className="space-y-3">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
           {metrics.map((m) => (
             <div key={m.label} className="glass-strong rounded-2xl p-3">
               <p className="text-xs text-ink-soft">{m.label}</p>
@@ -308,13 +305,19 @@ function TodaysWorkouts({ date, onAdd }: { date: ISODate; onAdd: () => void }) {
   const workouts = usePlanner((s) => s.workouts);
   const types = usePlanner((s) => s.workoutTypes);
   const toggle = usePlanner((s) => s.toggleWorkout);
+  const plan = usePlanner((s) => s.settings.fitnessPlan[weekdayIndex(date)]);
   const list = workouts.filter((w) => w.date === date).sort((a, b) => (a.time ?? "").localeCompare(b.time ?? ""));
   return (
-    <Card>
+    <motion.div key={date} initial={{ scale: 0.98, opacity: 0.6 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 0.25 }}>
+    <Card className="ring-2 ring-accent/30">
       <CardHeader
-        title={date === todayISO() ? "Today's workouts" : `${fmt(date, { weekday: "long" })}'s workouts`}
+        title={date === todayISO() ? "Today's workouts" : `${fmt(date, { weekday: "long", month: "short", day: "numeric" })}`}
         meta={`${list.filter((w) => w.done).length}/${list.length} done`}
       />
+      <p className="mb-3 rounded-xl bg-track/70 px-3 py-2 text-sm">
+        <span className="text-ink-soft">Plan: </span>
+        {plan || "Rest"}
+      </p>
       {list.length === 0 ? (
         <button type="button" onClick={onAdd} className="text-sm text-ink-faint hover:text-ink">
           Rest day. Tap to add a workout.
@@ -337,7 +340,15 @@ function TodaysWorkouts({ date, onAdd }: { date: ISODate; onAdd: () => void }) {
           })}
         </ul>
       )}
+      {list.some((w) => w.notes) && (
+        <ul className="mt-3 space-y-1 border-t border-line pt-3 text-xs text-ink-soft">
+          {list.filter((w) => w.notes).map((w) => (
+            <li key={w.id}>{w.notes}</li>
+          ))}
+        </ul>
+      )}
     </Card>
+    </motion.div>
   );
 }
 
