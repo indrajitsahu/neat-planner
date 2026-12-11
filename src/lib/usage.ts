@@ -5,20 +5,24 @@ import { getSupabase } from "./supabase/client";
 import { displayName, useSync } from "./sync";
 import { useTabLock } from "./tabLock";
 
+// get_global_leaderboard never returns emails; get_friends_leaderboard always does
 export type Ranked = { rank: number; display_name: string; email?: string; avatar_url: string | null; total_seconds: number; is_me: boolean };
+export type FriendRanked = Ranked & { email: string };
 
 // The one live timer. Everything that shows time on Neat Planner reads liveTotalSeconds from here.
 type Usage = {
   serverTotalSeconds: number;
   unsavedSeconds: number;
   liveTotalSeconds: number;
+  profileCode: string | null;
   globalRank: number | null;
   totalUsers: number | null;
   friendsRank: number | null;
   totalFriends: number | null;
   global: Ranked[] | null;
-  friends: Ranked[] | null;
-  isLoaded: boolean;
+  friends: FriendRanked[] | null;
+  updatedAt: number | null; // when the leaderboard snapshot was fetched
+  isHydrated: boolean; // the saved lifetime total has arrived; nothing ticks before this
   idle: boolean; // set by the inactivity guard; ticking pauses
   error: string;
 };
@@ -27,13 +31,15 @@ const EMPTY = {
   serverTotalSeconds: 0,
   unsavedSeconds: 0,
   liveTotalSeconds: 0,
+  profileCode: null,
   globalRank: null,
   totalUsers: null,
   friendsRank: null,
   totalFriends: null,
   global: null,
   friends: null,
-  isLoaded: false,
+  updatedAt: null,
+  isHydrated: false,
   idle: false,
   error: "",
 };
@@ -49,31 +55,47 @@ function setServerTotal(total: number) {
   set({ serverTotalSeconds: total, liveTotalSeconds: Math.max(liveTotalSeconds, total + unsavedSeconds) });
 }
 
+// Lists come back in order; ranks are their positions (1, 2, 3...), even when times tie
+// RPCs may answer with a number, a JSON object, or a table (array of rows)
+const firstRow = (data: unknown) => (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | number | string | null | undefined;
+function totalOf(data: unknown): number | null {
+  const row = firstRow(data);
+  const v = row !== null && typeof row === "object" ? row.total_seconds ?? row.record_usage_heartbeat : row;
+  const n = Number(v);
+  return v === null || v === undefined || v === "" || !Number.isFinite(n) ? null : n;
+}
+const asRows = <T extends Ranked>(data: unknown): T[] =>
+  (Array.isArray(data) ? data : data ? [data] : []).map((r: T, i) => ({ ...r, rank: i + 1, total_seconds: Number(r.total_seconds) || 0 }));
+
 let accessToken: string | null = null;
 let flushing: Promise<void> | null = null;
+let trackedUserId: string | null = null; // survives tracker remounts, so a remount never resets the store
 
 const heartbeatArgs = (seconds: number) => {
   const user = useSync.getState().user;
-  return { p_seconds: seconds, p_name: displayName(user), p_avatar: (user?.user_metadata?.avatar_url as string | undefined) ?? null };
+  return { p_seconds: seconds, p_display_name: displayName(user), p_avatar_url: (user?.user_metadata?.avatar_url as string | undefined) ?? null };
 };
 
-// Banks unsaved seconds. The server answers with the new total; seconds it refused (cooldown) stay unsaved.
+// Banks unsaved seconds. Seconds the server refused (cooldown) or a failed call stay unsaved for the next try.
 export function flushUsageNow(): Promise<void> {
   const sb = getSupabase();
-  if (!sb || !useSync.getState().user || !get().isLoaded) return Promise.resolve();
+  if (!sb || !useSync.getState().user || !get().isHydrated) return Promise.resolve();
   if (flushing) return flushing;
   const sending = get().unsavedSeconds;
+  if (sending < 1) return Promise.resolve();
   const before = get().serverTotalSeconds;
   set({ unsavedSeconds: 0 });
   flushing = (async () => {
     const { data, error } = await sb.rpc("record_usage_heartbeat", heartbeatArgs(sending));
-    if (error || typeof data !== "number") {
+    if (error) {
+      console.error("Saving active time failed", error);
       set((s) => ({ unsavedSeconds: s.unsavedSeconds + sending }));
       return;
     }
-    const added = data - before;
-    if (added <= 0 && sending > 0) set((s) => ({ unsavedSeconds: s.unsavedSeconds + sending }));
-    setServerTotal(data);
+    const total = totalOf(data);
+    if (total === null) return setServerTotal(before + sending);
+    if (total <= before) set((s) => ({ unsavedSeconds: s.unsavedSeconds + sending }));
+    setServerTotal(total);
   })().finally(() => (flushing = null));
   return flushing;
 }
@@ -83,7 +105,7 @@ function flushOnUnload() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   const secs = get().unsavedSeconds;
-  if (!url || !key || !accessToken || secs < 1) return;
+  if (!url || !key || !accessToken || !get().isHydrated || secs < 1) return;
   set({ unsavedSeconds: 0 });
   fetch(`${url}/rest/v1/rpc/record_usage_heartbeat`, {
     method: "POST",
@@ -93,32 +115,34 @@ function flushOnUnload() {
   }).catch(() => {});
 }
 
-const num = (rows: Ranked[]) => rows.map((r) => ({ ...r, rank: Number(r.rank), total_seconds: Number(r.total_seconds) }));
-
-async function rpc<T>(name: string): Promise<T> {
+async function rpc(name: string): Promise<unknown> {
   const { data, error } = await getSupabase()!.rpc(name);
   if (error) throw new Error(error.message);
-  return data as T;
+  return data;
 }
 
 // Ranks and both lists. The lists stay cached, so switching Global and Friends never blanks anything.
 export async function refreshUsage() {
-  if (!useSync.getState().user || !getSupabase()) return;
+  const userId = useSync.getState().user?.id;
+  if (!userId || !getSupabase()) return;
   try {
     const [stats, global, friends] = await Promise.all([
-      rpc<{ total_seconds: number; global_rank: number; total_users: number }[]>("get_my_usage_stats"),
-      rpc<Ranked[]>("get_global_leaderboard").then(num),
-      rpc<Ranked[]>("get_friends_leaderboard").then(num),
+      rpc("get_my_usage_stats").then(firstRow),
+      rpc("get_global_leaderboard").then((d) => asRows<Ranked>(d)),
+      rpc("get_friends_leaderboard").then((d) => asRows<FriendRanked>(d)),
     ]);
-    const me = stats[0];
-    if (me) setServerTotal(Number(me.total_seconds));
+    if (useSync.getState().user?.id !== userId) return;
+    const me = stats && typeof stats === "object" ? stats : null;
+    const total = totalOf(me);
+    if (total !== null && get().isHydrated) setServerTotal(total);
     set({
-      globalRank: me ? Number(me.global_rank) : null,
-      totalUsers: me ? Number(me.total_users) : null,
+      globalRank: global.find((r) => r.is_me)?.rank ?? (me ? Number(me.global_rank) || null : get().globalRank),
+      totalUsers: me ? Number(me.total_users) || null : get().totalUsers,
       friendsRank: friends.find((r) => r.is_me)?.rank ?? null,
       totalFriends: friends.length,
       global,
       friends,
+      updatedAt: Date.now(),
       error: "",
     });
   } catch (e) {
@@ -131,30 +155,62 @@ export async function refreshUsageNow() {
   await refreshUsage();
 }
 
-// Resume from the banked total: a zero-second heartbeat returns it and marks this moment as last seen
-async function start() {
-  const { data, error } = await getSupabase()!.rpc("record_usage_heartbeat", heartbeatArgs(0));
-  if (!useSync.getState().user) return;
-  if (!error && typeof data === "number") setServerTotal(data);
-  set({ isLoaded: true, error: error ? error.message : "" });
+// Load the banked lifetime total before anything ticks. Until it arrives the timer shows a placeholder.
+let retry: number | undefined;
+async function hydrate(userId: string) {
+  window.clearTimeout(retry);
+  const sb = getSupabase()!;
+  let total: number | null = null;
+  let profile: Record<string, unknown> | null = null;
+  const lifetime = await sb.rpc("get_my_lifetime_profile");
+  if (!lifetime.error) {
+    const row = firstRow(lifetime.data);
+    profile = row && typeof row === "object" ? row : null;
+    total = totalOf(profile);
+  } else {
+    // Databases without get_my_lifetime_profile yet
+    const stats = await sb.rpc("get_my_usage_stats");
+    if (!stats.error) {
+      const row = firstRow(stats.data);
+      profile = row && typeof row === "object" ? row : null;
+      total = totalOf(profile) ?? 0;
+    } else console.error("Loading lifetime time failed", lifetime.error, stats.error);
+  }
+  if (useSync.getState().user?.id !== userId) return;
+  if (total === null) {
+    set({ error: lifetime.error?.message ?? "Could not load your time" });
+    retry = window.setTimeout(() => hydrate(userId), 15_000);
+    return;
+  }
+  set({
+    serverTotalSeconds: total,
+    unsavedSeconds: 0,
+    liveTotalSeconds: total,
+    profileCode: typeof profile?.profile_code === "string" ? profile.profile_code : null,
+    globalRank: Number(profile?.global_rank) || null,
+    totalUsers: Number(profile?.total_users) || null,
+    isHydrated: true,
+    error: "",
+  });
   refreshUsage();
 }
 
 const counting = () =>
-  get().isLoaded && !get().idle && !useTabLock.getState().locked && document.visibilityState === "visible";
+  get().isHydrated && !get().idle && !useTabLock.getState().locked && document.visibilityState === "visible";
 
 // Mounted once (AppShell). Returns a cleanup for the effect that starts it.
 export function startUsageTracker(): () => void {
   const sb = getSupabase();
   if (!sb) return () => {};
-  let userId: string | null = null;
 
+  // Reset only when the account changes or signs out; a remount for the same user keeps everything
   const onUser = () => {
-    const user = useSync.getState().user;
-    if ((user?.id ?? null) === userId) return;
-    userId = user?.id ?? null;
+    const id = useSync.getState().user?.id ?? null;
+    if (id === trackedUserId) return;
+    trackedUserId = id;
+    window.clearTimeout(retry);
     set({ ...EMPTY });
-    if (user) start();
+    if (id) hydrate(id);
   };
   onUser();
   const unsubUser = useSync.subscribe(onUser);
@@ -164,7 +220,7 @@ export function startUsageTracker(): () => void {
     if (!counting()) return;
     set((s) => ({ unsavedSeconds: s.unsavedSeconds + 1, liveTotalSeconds: s.liveTotalSeconds + 1 }));
   }, 1000);
-  const autosave = window.setInterval(() => get().unsavedSeconds > 0 && flushUsageNow(), 60_000);
+  const autosave = window.setInterval(() => counting() && flushUsageNow(), 30_000);
   const onVis = () => document.visibilityState === "hidden" && flushUsageNow();
   document.addEventListener("visibilitychange", onVis);
   window.addEventListener("pagehide", flushOnUnload);

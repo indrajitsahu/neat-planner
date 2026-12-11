@@ -8,6 +8,7 @@ import { displayName, useSync } from "@/lib/sync";
 import type { DirectMessage, DmAttachment, TravelFriend, Trip, TripMessage, TripPlan } from "@/lib/types";
 import { uid } from "@/lib/utils";
 import { LIMITS, sanitizeText } from "@/lib/security";
+import { refreshUsage } from "@/lib/usage";
 
 const clean = <T extends { text?: string }>(b: T): T => (b.text === undefined ? b : { ...b, text: sanitizeText(b.text, LIMITS.message) });
 
@@ -31,14 +32,34 @@ const sb = () => (useSync.getState().user ? getSupabase() : null);
 const me = () => useSync.getState().user;
 
 type TripRow = { id: string; owner_id: string; data: { trip: Trip; plans: TripPlan[] } };
-type MessageRow = { id: string; trip_id: string; author_id: string; author_name: string; body: Pick<TripMessage, "text" | "proposal">; created_at: string };
+type MessageRow = { id: string; trip_id: string; author_id: string; author_name: string; body: unknown; created_at: string };
+
+// Message bodies are jsonb in schema.sql but plain text in some databases: read both shapes,
+// and send a plain text message as a string so either column type stores it as written
+type Body = Pick<TripMessage, "text" | "proposal">;
+function readBody(raw: unknown): Body {
+  if (typeof raw === "string") {
+    if (raw.startsWith("{")) {
+      try {
+        const o = JSON.parse(raw) as Body;
+        if (o && typeof o === "object") return { text: o.text, proposal: o.proposal };
+      } catch {
+        // plain text that happens to start with {
+      }
+    }
+    return { text: raw };
+  }
+  const o = (raw ?? {}) as Body;
+  return { text: o.text, proposal: o.proposal };
+}
+const writeBody = (b: Body) => (b.proposal ? { text: b.text, proposal: b.proposal } : (b.text ?? "").trim());
 
 const toMessage = (r: MessageRow): TripMessage => ({
   id: r.id,
   tripId: r.trip_id,
   authorId: r.author_id,
   authorName: r.author_name,
-  ...r.body,
+  ...readBody(r.body),
   at: new Date(r.created_at).getTime(),
 });
 
@@ -78,18 +99,32 @@ export function tripActions(b: TripBundle) {
       if (!b.cloud) return local.addTripMessage({ id: uid(), tripId: b.trip.id, authorId: "me", authorName: "You", at: Date.now(), ...body });
       const user = me();
       if (!user) return;
-      const { data } = await sb()!
+      const { data, error } = await sb()!
         .from("travel_messages")
-        .insert({ trip_id: b.trip.id, author_id: user.id, author_name: displayName(user) || "Traveller", body })
+        .insert({ trip_id: b.trip.id, author_id: user.id, author_name: displayName(user) || "Traveller", body: writeBody(body) })
         .select()
         .single();
-      if (data) addMessage(toMessage(data as MessageRow));
+      if (error) {
+        console.error("Sending trip message failed", error);
+        throw new Error(error.message);
+      }
+      addMessage(toMessage(data as MessageRow));
+    },
+    // Permanently removes every message in this trip's group chat
+    deleteChat: async () => {
+      if (!b.cloud) return local.clearTripMessages(b.trip.id);
+      const { error } = await sb()!.rpc("delete_trip_chat_messages", { p_trip_id: b.trip.id });
+      if (error) {
+        console.error("Deleting trip chat failed", error);
+        throw new Error(error.message);
+      }
+      useTravelCloud.setState((s) => ({ messages: { ...s.messages, [b.trip.id]: [] } }));
     },
     updateMessage: async (m: TripMessage, patch: Partial<TripMessage>) => {
       if (!b.cloud) return local.updateTripMessage(m.id, patch);
       const next = { ...m, ...patch };
       useTravelCloud.setState((s) => ({ messages: { ...s.messages, [m.tripId]: (s.messages[m.tripId] ?? []).map((x) => (x.id === m.id ? next : x)) } }));
-      await sb()?.from("travel_messages").update({ body: { text: next.text, proposal: next.proposal } }).eq("id", m.id);
+      await sb()?.from("travel_messages").update({ body: writeBody(next) }).eq("id", m.id);
     },
   };
 }
@@ -168,31 +203,64 @@ type DmRow = {
   sender_email: string;
   sender_name: string;
   recipient_email: string;
-  body: Pick<DirectMessage, "text" | "proposal">;
+  body: unknown;
   attachment: DmAttachment | null;
   created_at: string;
 };
 
 const toDm = (r: DmRow): DirectMessage => {
   const fromMe = r.sender_id === me()?.id;
-  return { id: r.id, friendEmail: fromMe ? r.recipient_email : r.sender_email, fromMe, authorName: r.sender_name, ...r.body, attachment: r.attachment ?? undefined, at: new Date(r.created_at).getTime() };
+  return { id: r.id, friendEmail: fromMe ? r.recipient_email : r.sender_email, fromMe, authorName: r.sender_name, ...readBody(r.body), attachment: r.attachment ?? undefined, at: new Date(r.created_at).getTime() };
 };
 
 function addDm(m: DirectMessage) {
   useTravelCloud.setState((s) => (s.dms.some((x) => x.id === m.id) ? s : { dms: [...s.dms, m] }));
 }
 
+// A travel_friends row. Older databases use owner_id/email/nickname, newer ones user_id/friend_email/friend_name.
+type FriendRow = {
+  user_id?: string;
+  owner_id?: string;
+  user_email?: string | null;
+  friend_email?: string;
+  friend_name?: string | null;
+  email?: string;
+  nickname?: string | null;
+};
+
+// My own rows give the friend; rows where someone else added me give that person
+function toFriend(r: FriendRow, myId: string): TravelFriend | null {
+  const owner = r.user_id ?? r.owner_id;
+  if (owner && owner !== myId) {
+    const email = r.user_email?.trim().toLowerCase();
+    return email ? { email } : null;
+  }
+  const email = (r.friend_email ?? r.email ?? "").trim().toLowerCase();
+  const nickname = (r.friend_name ?? r.nickname)?.trim();
+  return email ? { email, nickname: nickname || undefined } : null;
+}
+
+// Dedupe by email; a nickname I set wins over a bare entry
+function mergeFriends(list: (TravelFriend | null)[]) {
+  const byEmail = new Map<string, TravelFriend>();
+  for (const f of list) if (f && (!byEmail.has(f.email) || f.nickname)) byEmail.set(f.email, { ...byEmail.get(f.email), ...f });
+  return [...byEmail.values()];
+}
+
+// Never blanks what is on screen: no session yet, an error, or a reply for another account all leave state alone
 export async function loadInbox() {
   const client = sb();
-  if (!client) return useTravelCloud.setState({ friends: [], dms: [] });
-  const [{ data: friends }, { data: dms }] = await Promise.all([
-    client.from("travel_friends").select("email, nickname"),
+  const user = me();
+  if (!client || !user) return;
+  const [friends, dms] = await Promise.all([
+    client.from("travel_friends").select("*"),
     client.from("travel_direct_messages").select("*").order("created_at"),
   ]);
-  useTravelCloud.setState({
-    friends: ((friends ?? []) as { email: string; nickname: string | null }[]).map((f) => ({ email: f.email, nickname: f.nickname ?? undefined })),
-    dms: ((dms ?? []) as DmRow[]).map(toDm),
-  });
+  if (me()?.id !== user.id) return;
+  if (friends.error) console.error("Loading friends failed", friends.error);
+  else useTravelCloud.setState({ friends: mergeFriends((friends.data as FriendRow[]).map((r) => toFriend(r, user.id))) });
+  if (dms.error) console.error("Loading messages failed", dms.error);
+  else useTravelCloud.setState({ dms: (dms.data as DmRow[]).map(toDm) });
 }
 
 export function inboxActions() {
@@ -202,26 +270,59 @@ export function inboxActions() {
     addFriend: async (raw: TravelFriend) => {
       const f = { ...raw, email: sanitizeText(raw.email, LIMITS.email).trim().toLowerCase(), nickname: raw.nickname && sanitizeText(raw.nickname, LIMITS.name) };
       if (!user) return local.addFriend(f);
-      const { error } = await sb()!.from("travel_friends").upsert({ owner_id: user.id, email: f.email, nickname: f.nickname ?? null });
-      if (error) throw error;
-      useTravelCloud.setState((s) => ({ friends: [...s.friends.filter((x) => x.email !== f.email), f] }));
+      const { data, error } = await sb()!.rpc("add_friend_safe", { p_friend_email: f.email, p_friend_name: f.nickname?.trim() || null });
+      if (error) {
+        console.error("add_friend_safe failed", error);
+        throw new Error(error.message);
+      }
+      // Use the persisted row when the function returns one, else what was typed
+      const row = (Array.isArray(data) ? data[0] : data) as FriendRow | null;
+      const saved = (row && typeof row === "object" && toFriend(row, user.id)) || f;
+      useTravelCloud.setState((s) => ({ friends: mergeFriends([...s.friends, saved]) }));
+      // Pull the saved list and the Friends Leaderboard so the new friend shows up straight away
+      loadInbox();
+      refreshUsage();
     },
-    send: async (email: string, { attachment, ...raw }: Pick<DirectMessage, "text" | "proposal" | "attachment">) => {
+    send: async (to: string, { attachment, ...raw }: Pick<DirectMessage, "text" | "proposal" | "attachment">) => {
       const body = clean(raw);
+      const email = to.trim().toLowerCase();
       if (!user) return local.addDirectMessage({ id: uid(), friendEmail: email, fromMe: true, authorName: "You", at: Date.now(), ...body, attachment });
       const { data, error } = await sb()!
         .from("travel_direct_messages")
-        .insert({ sender_id: user.id, sender_email: (user.email ?? "").toLowerCase(), sender_name: displayName(user) || "Traveler", recipient_email: email, body, attachment: attachment ?? null })
+        .insert({ sender_id: user.id, sender_email: (user.email ?? "").trim().toLowerCase(), sender_name: displayName(user) || "Traveler", recipient_email: email, body: writeBody(body), attachment: attachment ?? null })
         .select()
         .single();
-      if (error) throw error;
+      if (error) {
+        console.error("Sending message failed", error);
+        throw new Error(error.message);
+      }
       addDm(toDm(data as DmRow));
+    },
+    // Permanently removes the whole conversation with this friend (both sides)
+    deleteThread: async (to: string) => {
+      const email = to.trim().toLowerCase();
+      if (!user) return local.deleteDirectThread(email);
+      const { error } = await sb()!.rpc("delete_direct_chat_thread", { p_friend_email: email });
+      if (error) {
+        console.error("Deleting chat failed", error);
+        throw new Error(error.message);
+      }
+      useTravelCloud.setState((s) => ({ dms: s.dms.filter((m) => m.friendEmail !== email) }));
+    },
+    deleteMessage: async (id: string) => {
+      if (!user) return local.deleteDirectMessage(id);
+      const { error } = await sb()!.rpc("delete_single_direct_message", { p_message_id: id });
+      if (error) {
+        console.error("Deleting message failed", error);
+        throw new Error(error.message);
+      }
+      useTravelCloud.setState((s) => ({ dms: s.dms.filter((m) => m.id !== id) }));
     },
     update: async (m: DirectMessage, patch: Partial<DirectMessage>) => {
       if (!user) return local.updateDirectMessage(m.id, patch);
       const next = { ...m, ...patch };
       useTravelCloud.setState((s) => ({ dms: s.dms.map((x) => (x.id === m.id ? next : x)) }));
-      await sb()?.from("travel_direct_messages").update({ body: { text: next.text, proposal: next.proposal }, attachment: next.attachment ?? null }).eq("id", m.id);
+      await sb()?.from("travel_direct_messages").update({ body: writeBody(next), attachment: next.attachment ?? null }).eq("id", m.id);
     },
   };
 }

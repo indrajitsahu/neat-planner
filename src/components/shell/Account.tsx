@@ -464,10 +464,20 @@ function InviteRow({ onOpen }: { onOpen: () => void }) {
 
 // Same live value as the Leaderboard: both read the one usage store
 function UsageLine() {
-  const { isLoaded, liveTotalSeconds } = useUsageStore();
+  const { isHydrated, liveTotalSeconds, profileCode } = useUsageStore();
   return (
-    <p className="mt-0.5 flex items-center gap-1.5 text-xs text-ink-soft">
-      <Clock3 size={12} /> Time on Neat Planner: <span className="tabular-nums">{isLoaded ? formatUniversalTime(liveTotalSeconds) : "..."}</span>
-    </p>
+    <>
+      <p className="mt-0.5 flex items-center gap-1.5 text-xs text-ink-soft">
+        <Clock3 size={12} /> Time on Neat Planner:{" "}
+        {isHydrated ? (
+          <span className="tabular-nums">{formatUniversalTime(liveTotalSeconds)}</span>
+        ) : (
+          <span aria-label="Loading your time" className="inline-block h-3 w-14 animate-pulse rounded-full bg-track" />
+        )}
+      </p>
+      {profileCode && (
+        <span className="mt-1 inline-block rounded-full bg-track px-2 py-0.5 font-mono text-[10px] tracking-wide text-ink-faint">ID: {profileCode}</span>
+      )}
+    </>
   );
 }

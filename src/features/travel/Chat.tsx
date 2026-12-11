@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CalendarPlus, CheckCheck, Mail, MessagesSquare, Plus, Send, UserPlus } from "lucide-react";
+import { CalendarPlus, CheckCheck, Mail, MessagesSquare, Plus, Send, Trash2, UserPlus } from "lucide-react";
+import { ConfirmDelete } from "@/components/ConfirmDelete";
 import { formatTime, fmt, todayISO } from "@/lib/date";
 import type { DirectMessage, DmAttachment, ISODate, TravelFriend, TripMember, TripMessage, TripProposal } from "@/lib/types";
 import { cn, uid } from "@/lib/utils";
@@ -65,6 +66,7 @@ export function CrewChat({
   const [text, setText] = useState("");
   const [thread, setThread] = useState<Thread>({ kind: "trip", focus: null });
   const [modal, setModal] = useState<"share" | "propose" | "friend" | null>(null);
+  const [confirm, setConfirm] = useState<{ kind: "chat" } | { kind: "message"; id: string } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const dm = thread.kind === "dm" ? contacts.find((c) => c.email === thread.email) : undefined;
 
@@ -84,7 +86,8 @@ export function CrewChat({
       if (thread.kind === "dm") await inboxActions().send(thread.email, body);
       else await act.send(body);
     } catch (err) {
-      onToast(err instanceof Error ? err.message : "Could not send");
+      console.error("Send failed", err);
+      onToast((err as { message?: string })?.message || "Could not send");
     }
   };
 
@@ -169,9 +172,18 @@ export function CrewChat({
         </div>
 
         <div className="flex min-h-0 min-w-0 flex-col rounded-[20px] bg-sky/10 p-2.5 md:border-l-2 md:border-accent/60">
-          <p className="flex items-center gap-1.5 truncate px-1 pb-1.5 text-[11px] font-semibold text-ink-soft">
+          <p className="flex items-center gap-1.5 px-1 pb-1.5 text-[11px] font-semibold text-ink-soft">
             {dm ? <Mail size={11} className="shrink-0" /> : <MessagesSquare size={11} className="shrink-0" />}
-            <span className="truncate">{dm ? `${dm.name} - ${dm.email}` : thread.kind === "trip" && thread.focus ? `${thread.focus} - ${bundle.trip.title}` : bundle.trip.title}</span>
+            <span className="min-w-0 flex-1 truncate">{dm ? `${dm.name} - ${dm.email}` : thread.kind === "trip" && thread.focus ? `${thread.focus} - ${bundle.trip.title}` : bundle.trip.title}</span>
+            <button
+              type="button"
+              onClick={() => setConfirm({ kind: "chat" })}
+              aria-label={dm ? "Delete chat" : "Delete group chat"}
+              title={dm ? "Delete chat" : "Delete group chat"}
+              className="-my-1 grid size-7 shrink-0 place-items-center rounded-full text-ink-faint transition hover:bg-danger/10 hover:text-danger"
+            >
+              <Trash2 size={14} />
+            </button>
           </p>
           <div ref={box} className="no-scrollbar flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-1">
             {shown.length === 0 && <p className="m-auto text-center text-xs text-ink-faint">{dm ? t("Start a conversation") : t("Say hello to your travel crew")}</p>}
@@ -182,6 +194,7 @@ export function CrewChat({
                 color={colorOf(m.authorName)}
                 onDecide={(s) => decide(m, s)}
                 onAttach={(attachment) => inboxActions().update(dms.find((x) => x.id === m.id)!, { attachment })}
+                onDelete={thread.kind === "dm" ? () => setConfirm({ kind: "message", id: m.id }) : undefined}
               />
             ))}
           </div>
@@ -230,6 +243,22 @@ export function CrewChat({
           }}
         />
       </Modal>
+      <ConfirmDelete
+        open={!!confirm}
+        title={confirm?.kind === "message" ? "Delete message?" : "Delete chat?"}
+        onCancel={() => setConfirm(null)}
+        onConfirm={async () => {
+          try {
+            if (confirm?.kind === "message") await inboxActions().deleteMessage(confirm.id);
+            else if (dm) await inboxActions().deleteThread(dm.email!);
+            else await act.deleteChat();
+            onToast(confirm?.kind === "message" ? "Message deleted" : "Chat deleted");
+          } catch (err) {
+            onToast((err as { message?: string })?.message || "Could not delete");
+          }
+          setConfirm(null);
+        }}
+      />
       <Modal open={modal === "friend"} onClose={() => setModal(null)} title="Add friend">
         <AddFriendForm
           onAdd={async (f) => {
@@ -301,10 +330,22 @@ function Contact({
   );
 }
 
-export function Bubble({ m, color, onDecide, onAttach }: { m: Msg; color: string; onDecide: (s: TripProposal["status"]) => void; onAttach: (a: DmAttachment) => void }) {
+export function Bubble({
+  m,
+  color,
+  onDecide,
+  onAttach,
+  onDelete,
+}: {
+  m: Msg;
+  color: string;
+  onDecide: (s: TripProposal["status"]) => void;
+  onAttach: (a: DmAttachment) => void;
+  onDelete?: () => void;
+}) {
   const { t } = useTranslation();
   return (
-    <div className={cn("flex max-w-[88%] flex-col gap-0.5", m.mine ? "items-end self-end" : "items-start self-start")}>
+    <div className={cn("group flex max-w-[88%] flex-col gap-0.5", m.mine ? "items-end self-end" : "items-start self-start")}>
       {!m.mine && (
         <span className="px-2 text-[10px] font-semibold" style={{ color }}>
           {m.authorName}
@@ -347,6 +388,16 @@ export function Bubble({ m, color, onDecide, onAttach }: { m: Msg; color: string
       <span className="flex items-center gap-1 px-2 text-[10px] text-ink-faint">
         {m.mine && <CheckCheck size={11} className="text-accent" />}
         {clock(m.at)}
+        {onDelete && (
+          <button
+            type="button"
+            onClick={onDelete}
+            aria-label="Delete message"
+            className="ml-0.5 grid size-5 place-items-center rounded-full text-ink-faint transition hover:text-danger sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
+          >
+            <Trash2 size={11} />
+          </button>
+        )}
       </span>
     </div>
   );
@@ -408,7 +459,8 @@ export function AddFriendForm({ onAdd, withMessage }: { onAdd: (f: TravelFriend,
           const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
           await onAdd({ email: email.trim().toLowerCase(), nickname: nickname.trim() || undefined }, submitter?.value || first.trim() || undefined);
         } catch (err) {
-          setError(err instanceof Error ? err.message : t("Could not add. Has the travel SQL been run in Supabase?"));
+          console.error("Add friend failed", err);
+          setError((err as { message?: string })?.message || t("Could not add friend"));
         }
         setBusy(false);
       }}
@@ -498,7 +550,8 @@ function ShareModal({
               setEmail("");
               onClose();
             } catch (err) {
-              setError(err instanceof Error ? err.message : t("Could not share. Has the travel SQL been run in Supabase?"));
+              console.error("Share failed", err);
+              setError((err as { message?: string })?.message || t("Could not share"));
             }
             setBusy(false);
           }}

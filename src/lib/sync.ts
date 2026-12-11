@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 import type { User } from "@supabase/supabase-js";
-import { STORAGE_KEY, usePlanner } from "@/store";
+import { STORAGE_KEY, emptyData, usePlanner } from "@/store";
 import { getSupabase } from "./supabase/client";
 import { createSeed } from "./seed";
 import { todayISO } from "./date";
@@ -63,6 +63,8 @@ const keepAppearance = (look: ReturnType<typeof appearance>) =>
 const applySnapshot = (raw: string) =>
   quietly(async () => {
     const look = appearance();
+    // Sections missing from the saved data start empty instead of keeping what was in memory (guest samples)
+    usePlanner.setState({ ...emptyData() });
     localStorage.setItem(STORAGE_KEY, raw);
     await usePlanner.persist.rehydrate();
     keepAppearance(look);
@@ -111,6 +113,13 @@ async function signedIn(user: User) {
   hydratedForUserId = null;
   useSync.setState({ status: "syncing", viewMode: "mine" });
   await loadUser(user.id);
+  clearLeakedSamples(user.id);
+}
+
+// Signed in on My Data: no sample item may stay. Removing them counts as an edit, so the cloud copy is cleaned too.
+function clearLeakedSamples(userId: string | null) {
+  if (!userId || activeUserId !== userId || !loaded || useSync.getState().viewMode !== "mine") return;
+  usePlanner.getState().removeDemoItems();
 }
 
 async function loadUser(userId: string) {
@@ -265,6 +274,7 @@ export async function setViewMode(mode: ViewMode) {
   realSnapshot = null;
   if (raw) await applySnapshot(raw);
   useSync.setState({ status: row ? "synced" : "offline" });
+  clearLeakedSamples(activeUserId);
 }
 
 // Danger zone: replace the user's saved planner (cloud and cache) with an empty one

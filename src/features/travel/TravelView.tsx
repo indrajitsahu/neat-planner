@@ -42,10 +42,12 @@ export function TravelView() {
   const [toast, setToast] = useState<string | null>(null);
   const [tripModal, setTripModal] = useState<Trip | "new" | null>(null);
 
-  // Always open on a workspace: with no trips at all, the sample trips come back
+  // Guests always open on a workspace (samples come back when empty). Signed-in accounts never get samples.
+  const signedIn = useSync((s) => !!s.user);
+  const hydrated = usePlanner((s) => s.hydrated);
   useEffect(() => {
-    if (!bundles.length) loadSamples();
-  }, [bundles.length, loadSamples]);
+    if (hydrated && !signedIn && !bundles.length) loadSamples();
+  }, [hydrated, signedIn, bundles.length, loadSamples]);
   useEffect(() => {
     if (!toast) return;
     const t = window.setTimeout(() => setToast(null), 3200);
@@ -59,6 +61,18 @@ export function TravelView() {
 
   return (
     <div className="space-y-4">
+      {!active && signedIn && (
+        <Card className="flex flex-col items-center gap-3 py-16 text-center">
+          <span className="grid size-14 place-items-center rounded-2xl bg-sky/15 text-sky">
+            <Plane size={26} />
+          </span>
+          <p className="text-lg font-semibold">No trips yet</p>
+          <p className="max-w-sm text-sm text-ink-soft">Create your first trip to plan days, pin places on the map and chat with your travel crew.</p>
+          <button type="button" onClick={() => setTripModal("new")} className="flex h-10 items-center gap-1.5 rounded-full bg-inverse px-5 text-sm font-semibold text-on-inverse">
+            <Plus size={15} /> Create your first trip
+          </button>
+        </Card>
+      )}
       {active && <ActiveTrip bundle={active} bundles={bundles} onSelect={select} onNewTrip={() => setTripModal("new")} onEditTrip={() => setTripModal(active.trip)} onToast={setToast} />}
 
       <TripModal

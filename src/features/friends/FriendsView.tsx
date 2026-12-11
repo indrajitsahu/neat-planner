@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, BellRing, CalendarPlus, Gift, ImagePlus, Mail, MessageCircle, Plus, Search, Send, Trophy } from "lucide-react";
+import { ArrowLeft, BellRing, CalendarPlus, Gift, ImagePlus, Mail, MessageCircle, Plus, Search, Send, Trash2, Trophy } from "lucide-react";
+import { ConfirmDelete } from "@/components/ConfirmDelete";
 import { usePlanner } from "@/store";
 import type { DmAttachment, TripMember } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -13,6 +14,7 @@ import { Avatar } from "@/features/travel/shared";
 import { markRead, useNotifState } from "@/features/notifications/notify";
 import { EventShare, ReminderShare, compressPhoto } from "./Attachments";
 import { Leaderboard } from "./Leaderboard";
+import { flash } from "@/components/Flash";
 import { openInvite, useShellUI } from "./social";
 
 // Sentinel for the right panel; emails always contain @ so they never collide
@@ -46,6 +48,7 @@ export function FriendsView() {
   const [query, setQuery] = useState("");
   const [active, setActive] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [deleting, setDeleting] = useState<string | null>(null); // email of the chat to delete from the list
 
   const q = query.trim().toLowerCase();
   const shown = people.filter((p) => !q || p.name.toLowerCase().includes(q) || p.email.includes(q));
@@ -99,12 +102,22 @@ export function FriendsView() {
           </button>
         </div>
         <ul className="-mx-1 min-h-0 flex-1 space-y-0.5 overflow-y-auto px-1">
-          {shown.length === 0 && <li className="py-10 text-center text-sm text-ink-faint">{people.length ? t("No matches") : t("Add a friend to start chatting")}</li>}
+          {shown.length === 0 && <li className="py-10 text-center text-sm text-ink-faint">{people.length ? t("No matches") : t("No chats yet - add a friend to start messaging")}</li>}
           {shown.map((p) => {
             const last = dms.findLast((m) => m.friendEmail === p.email);
             const n = unread(p.email);
             return (
-              <li key={p.email}>
+              <li key={p.email} className="group relative">
+                {last && (
+                  <button
+                    type="button"
+                    onClick={() => setDeleting(p.email)}
+                    aria-label={`Delete chat with ${p.name}`}
+                    className="absolute bottom-2 right-2 z-10 grid size-7 place-items-center rounded-full bg-glass-strong text-ink-faint shadow-sm transition hover:text-danger focus-visible:opacity-100 lg:opacity-0 lg:group-hover:opacity-100"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setActive(p.email)}
@@ -142,6 +155,20 @@ export function FriendsView() {
         )}
       </Card>
 
+      <ConfirmDelete
+        open={!!deleting}
+        title="Delete chat?"
+        onCancel={() => setDeleting(null)}
+        onConfirm={async () => {
+          try {
+            await inboxActions().deleteThread(deleting!);
+            flash("Chat deleted");
+          } catch (err) {
+            flash((err as { message?: string })?.message || "Could not delete");
+          }
+          setDeleting(null);
+        }}
+      />
       <Modal open={adding} onClose={() => setAdding(false)} title="Add friend">
         <AddFriendForm
           withMessage
@@ -179,6 +206,7 @@ function Thread({ person, onBack }: { person: Person; onBack: () => void }) {
   const [text, setText] = useState("");
   const [picker, setPicker] = useState<"reminder" | "event" | null>(null);
   const [error, setError] = useState("");
+  const [confirm, setConfirm] = useState<{ kind: "chat" } | { kind: "message"; id: string } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const thread = dms.filter((m) => m.friendEmail === person.email);
 
@@ -192,8 +220,12 @@ function Thread({ person, onBack }: { person: Person; onBack: () => void }) {
     setError("");
     try {
       await inboxActions().send(person.email, body);
+      return true;
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not send");
+      const message = (err as { message?: string })?.message || "Could not send";
+      setError(message);
+      flash(message);
+      return false;
     }
   };
 
@@ -210,7 +242,31 @@ function Thread({ person, onBack }: { person: Person; onBack: () => void }) {
             <Mail size={11} /> {person.email}
           </span>
         </span>
+        <button
+          type="button"
+          onClick={() => setConfirm({ kind: "chat" })}
+          aria-label="Delete chat"
+          title="Delete chat"
+          className="grid size-9 shrink-0 place-items-center rounded-full text-ink-faint transition hover:bg-danger/10 hover:text-danger"
+        >
+          <Trash2 size={16} />
+        </button>
       </div>
+      <ConfirmDelete
+        open={!!confirm}
+        title={confirm?.kind === "message" ? "Delete message?" : "Delete chat?"}
+        onCancel={() => setConfirm(null)}
+        onConfirm={async () => {
+          try {
+            if (confirm?.kind === "message") await inboxActions().deleteMessage(confirm.id);
+            else await inboxActions().deleteThread(person.email);
+            flash(confirm?.kind === "message" ? "Message deleted" : "Chat deleted");
+          } catch (err) {
+            flash((err as { message?: string })?.message || "Could not delete");
+          }
+          setConfirm(null);
+        }}
+      />
 
       <div className="mt-3 flex min-h-0 flex-1 flex-col rounded-[20px] bg-sky/10 p-2.5">
         <div ref={box} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-1">
@@ -222,6 +278,7 @@ function Thread({ person, onBack }: { person: Person; onBack: () => void }) {
               color={person.color}
               onDecide={(status) => m.proposal && inboxActions().update(m, { proposal: { ...m.proposal, status } })}
               onAttach={(attachment) => inboxActions().update(m, { attachment })}
+              onDelete={() => setConfirm({ kind: "message", id: m.id })}
             />
           ))}
         </div>
@@ -230,9 +287,11 @@ function Thread({ person, onBack }: { person: Person; onBack: () => void }) {
           className="mt-2 flex items-center gap-1.5"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!text.trim()) return;
-            send({ text: text.trim() });
+            const value = text.trim();
+            if (!value) return;
             setText("");
+            // Put the text back if it could not be sent
+            send({ text: value }).then((ok) => !ok && setText((cur) => cur || value));
           }}
         >
           <label title={t("Send a photo")} className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-full bg-glass-strong text-ink-soft transition hover:text-accent">

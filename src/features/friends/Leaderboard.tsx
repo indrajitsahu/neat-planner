@@ -39,30 +39,33 @@ export function Leaderboard({ onBack }: { onBack: () => void }) {
     await refreshUsageNow();
     setSpinning(false);
   };
-  // Your own row ticks with the same live total as the header and Profile
-  const secs = (r: Ranked) => (r.is_me ? Math.max(Number(r.total_seconds), u.liveTotalSeconds) : Number(r.total_seconds));
+  // Rows are a database snapshot (no ticking); Refresh saves your time and fetches a new one
+  const secs = (r: Ranked) => Number(r.total_seconds);
+  const updated = u.updatedAt ? new Date(u.updatedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : null;
   const podium = (rows ?? []).slice(0, 3);
   const rest = (rows ?? []).slice(3);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-3 border-b border-line px-1 pb-3">
+      <div className="flex items-center gap-2.5 border-b border-line px-1 pb-2.5">
         <button type="button" onClick={onBack} aria-label="Back to friends" className="grid size-9 place-items-center rounded-full hover:bg-track lg:hidden">
           <ArrowLeft size={18} />
         </button>
-        <span className="grid size-10 place-items-center rounded-full bg-accent/15 text-accent">
-          <Trophy size={18} />
+        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent/15 text-accent">
+          <Trophy size={17} />
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-semibold">{t("Leaderboard")}</span>
           <span className="block truncate text-[11px] text-ink-faint">{t("Ranked by active time in Neat Planner")}</span>
         </span>
+        {user && updated && <span className="hidden text-[11px] text-ink-faint sm:inline">Last updated: {updated}</span>}
         {user && (
           <button
             type="button"
             onClick={refresh}
             disabled={spinning}
-            className="flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium text-ink-soft hover:bg-track hover:text-ink disabled:opacity-60"
+            aria-label="Refresh leaderboard"
+            className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-track/70 px-3 text-[13px] font-medium text-ink-soft hover:bg-track hover:text-ink disabled:opacity-60"
           >
             <RefreshCw size={15} className={cn(spinning && "animate-spin")} /> <span className="hidden sm:inline">{t("Refresh")}</span>
           </button>
@@ -81,22 +84,24 @@ export function Leaderboard({ onBack }: { onBack: () => void }) {
           </button>
         </div>
       ) : (
-        <div className="mt-3 flex min-h-0 flex-1 flex-col gap-3">
+        <div className="mt-2.5 flex min-h-0 flex-1 flex-col gap-2.5">
+          {updated && <p className="-mb-1 text-right text-[10px] text-ink-faint sm:hidden">Last updated: {updated}</p>}
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-[1.6fr_1fr_1fr]">
-            <div className="col-span-2 rounded-2xl bg-sky/10 p-3 sm:col-span-1">
+            <div className="col-span-2 rounded-2xl bg-sky/10 px-3 py-2 sm:col-span-1">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-faint">{t("Your total time")}</p>
-              <p className="mt-0.5 font-mono text-lg font-semibold tabular-nums sm:text-xl">{u.isLoaded ? formatUniversalTime(u.liveTotalSeconds) : "..."}</p>
+              <p className="font-mono text-base font-semibold tabular-nums sm:text-lg">{u.isHydrated ? formatUniversalTime(u.liveTotalSeconds) : <span aria-label="Loading your time" className="inline-block h-5 w-28 animate-pulse rounded-full bg-track align-middle" />}</p>
             </div>
             <Rank label={t("Global rank")} rank={u.globalRank} of={u.totalUsers} className="bg-accent/10" />
             <Rank label={t("Friends rank")} rank={u.friendsRank} of={u.totalFriends} className="bg-sage/15" />
           </div>
           <Segmented value={view} options={["Global", "Friends"] as const} onChange={setView} />
-          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+          {/* Padding keeps the ring of a highlighted podium card inside the scroll area, so nothing is clipped */}
+          <div className="min-h-0 flex-1 overflow-y-auto px-1 pb-1 pt-1.5">
             {error && <p className="py-8 text-center text-sm text-danger">{error.includes("function") ? t("Run the latest supabase/schema.sql to enable the leaderboard.") : error}</p>}
             {!rows && !error && <p className="py-10 text-center text-sm text-ink-faint">{t("Loading...")}</p>}
             {rows && rows.length === 0 && !error && <p className="py-10 text-center text-sm text-ink-faint">{t(view === "Global" ? "No one on the board yet" : "Add friends to compare your time")}</p>}
             {podium.length > 0 && (
-              <div className="mb-3 grid grid-cols-3 items-end gap-2">
+              <div className="mb-2.5 grid grid-cols-3 items-end gap-2">
                 {[1, 0, 2].map((idx) => {
                   const r = podium[idx];
                   if (!r) return <span key={idx} />;
@@ -104,16 +109,18 @@ export function Leaderboard({ onBack }: { onBack: () => void }) {
                     <div
                       key={idx}
                       className={cn(
-                        "flex flex-col items-center gap-1.5 rounded-2xl px-1 pb-3 text-center",
-                        idx === 0 ? "bg-[#f59e0b]/15 pt-4" : "bg-track/60 pt-3",
+                        "flex min-w-0 flex-col items-center gap-1 rounded-2xl px-1.5 pb-2 text-center",
+                        idx === 0 ? "bg-[#f59e0b]/15 pt-2.5" : "bg-track/60 pt-2",
                         r.is_me && "ring-2 ring-accent",
                       )}
                     >
-                      {idx === 0 ? <Crown size={18} className="text-[#f59e0b]" /> : <Medal size={16} className={idx === 1 ? "text-ink-soft" : "text-[#c2410c]"} />}
-                      <Face r={r} i={idx} size={idx === 0 ? 52 : 42} />
+                      {idx === 0 ? <Crown size={16} className="text-[#f59e0b]" /> : <Medal size={14} className={idx === 1 ? "text-ink-soft" : "text-[#c2410c]"} />}
+                      <Face r={r} i={idx} size={idx === 0 ? 44 : 36} />
                       <span className="w-full truncate text-[13px] font-semibold">{r.is_me ? t("You") : r.display_name}</span>
-                      <span className="text-[11px] text-ink-faint">{formatUniversalTime(secs(r)).split(" ").slice(0, 2).join(" ")}</span>
-                      <span className="text-xs font-bold">#{r.rank}</span>
+                      {view === "Friends" && r.email && <span className="-mt-1 w-full truncate text-[10px] text-ink-faint">{r.email}</span>}
+                      <span className="flex items-center gap-1.5 text-[11px] text-ink-faint">
+                        <b className="text-ink">#{r.rank}</b> {formatUniversalTime(secs(r)).split(" ").slice(0, 2).join(" ")}
+                      </span>
                     </div>
                   );
                 })}
@@ -121,12 +128,12 @@ export function Leaderboard({ onBack }: { onBack: () => void }) {
             )}
             <ul className="space-y-1">
               {rest.map((r, i) => (
-                <li key={`${r.rank}-${i}`} className={cn("flex items-center gap-3 rounded-2xl px-3 py-2", r.is_me ? "bg-accent/15 ring-1 ring-accent/50" : "hover:bg-track/60")}>
+                <li key={`${r.rank}-${i}`} className={cn("flex items-center gap-3 rounded-2xl px-3 py-1.5", r.is_me ? "bg-accent/15 ring-1 ring-accent/50" : "hover:bg-track/60")}>
                   <span className="w-8 shrink-0 text-sm font-bold text-ink-soft">#{r.rank}</span>
                   <Face r={r} i={i + 3} size={32} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[13px] font-semibold">{r.is_me ? t("You") : r.display_name}</span>
-                    {r.email && <span className="block truncate text-[11px] text-ink-faint">{r.email}</span>}
+                    {view === "Friends" && r.email && <span className="block truncate text-[11px] text-ink-faint">{r.email}</span>}
                   </span>
                   <span className="shrink-0 font-mono text-xs tabular-nums text-ink-soft">{formatUniversalTime(secs(r))}</span>
                 </li>
@@ -141,9 +148,9 @@ export function Leaderboard({ onBack }: { onBack: () => void }) {
 
 function Rank({ label, rank, of, className }: { label: string; rank: number | null; of: number | null; className: string }) {
   return (
-    <div className={cn("rounded-2xl p-3", className)}>
+    <div className={cn("rounded-2xl px-3 py-2", className)}>
       <p className="truncate text-[11px] font-semibold uppercase tracking-wide text-ink-faint">{label}</p>
-      <p className="mt-0.5 text-lg font-semibold tabular-nums sm:text-xl">
+      <p className="text-base font-semibold tabular-nums sm:text-lg">
         {rank ? `#${rank}` : "..."}
         {of ? <span className="ml-1 text-xs font-medium text-ink-faint">of {of}</span> : null}
       </p>

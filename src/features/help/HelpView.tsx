@@ -16,8 +16,9 @@ const GUIDES: Guide[] = [
     cat: "Basics",
     title: "Navigation & customization",
     icon: Compass,
-    keywords: "navbar tabs arrows launcher 9-dot rearrange reorder order dock mobile",
+    keywords: "navbar tabs arrows launcher 9-dot rearrange reorder order dock mobile welcome confetti tour",
     points: [
+      "New here? A welcome card opens on your first visit with a quick tour of every section. Press the Welcome button beside the logo (just the party popper on phones) to see it again, with confetti.",
       "The header has two rows. Row 1 holds the logo and one pill with currency, language, light/dark, notifications, sync status and your account. It slides away as you scroll down and returns when you scroll up; the tab row stays pinned.",
       "Row 2 is the tab bar. The < and > arrows scroll it when tabs don't fit; they dim at either end.",
       "The 9-dot button at the far left opens All sections, a grid of every tab, with shortcuts to Friends > Leaderboard and Help at the bottom. Press Edit in its header to reorder tiles right there: drag a tile, or use its small arrows. Reset and Done sit in the header while editing.",
@@ -50,10 +51,10 @@ const GUIDES: Guide[] = [
     points: [
       "Use the planner as a guest (saved on this device) or sign in to sync everything to your account. The sync badge shows saving, synced or offline.",
       "Account settings include view modes and a Danger zone for clearing data.",
-      "Your Profile shows your live time on Neat Planner under your name. It's the same timer the Leaderboard shows, and it picks up from your saved total each time you sign in.",
+      "Your Profile shows your live time on Neat Planner under your name. It's the same timer the Leaderboard shows, and it picks up from your saved lifetime total each time you sign in. Below it is your profile ID, the same code as your invite link.",
       "After 6 minutes with no mouse, keyboard, touch or scroll activity, the timer pauses and a banner counts down 60 seconds. Press Stay logged in (or just move) to continue; otherwise you're signed out at 7 minutes, with your time saved first.",
       "Light/dark mode and your theme are kept across sign in and sign out. Pick a theme from the footer.",
-      "Switch language (10 languages) and currency (INR / USD with a live rate) from the header pill.",
+      "Switch language (11 languages) and currency (INR / USD with a live rate) from the header pill.",
     ],
   },
   {
@@ -179,7 +180,8 @@ const GUIDES: Guide[] = [
     points: [
       "One list of everyone: friends you added, people who messaged you, and people on your trips. Search, see last messages, and spot unread ones by the red dot.",
       "The list takes 30% of the width and the chat 70%. On phones you switch between the list and a chat with the back button.",
-      "+ Add friend takes an email, an optional nickname and an optional first message, or a one-tap Hi. Their chat opens right away.",
+      "+ Add friend takes an email, an optional nickname and an optional first message, or a one-tap Hi. Their chat opens right away, and if they have an account they join your Friends Leaderboard at once.",
+      "If a friend can't be added, the exact reason is shown (for example an invalid email, or trying to add yourself). Adding someone already on your list just updates their nickname.",
       "Send photos (images only, no video); they're shrunk before sending and open full-size on tap.",
       "Share a reminder: your friend can save it to their reminders in one tap.",
       "Share a calendar event or propose an activity with date, time, place and cover; your friend can add it to their calendar or decline.",
@@ -198,9 +200,10 @@ GUIDES.push(
     keywords: "leaderboard ranking rank top 100 global friends active time podium timer refresh",
     points: [
       "Open it from the Leaderboard button beside the Friends title (or from the 9-dot grid). It replaces the chat panel; pick any friend to go back to chatting. On phones it opens full screen with a back button.",
-      "Ranks are by active time: one universal timer counts while you're signed in, the tab is visible and you're active. It's saved every minute, when you leave the tab and before you sign out.",
+      "Ranks are by active time: one universal timer counts while you're signed in, the tab is visible and you're active. It's saved every 30 seconds, when you leave the tab and before you sign out, and it always picks up from your saved lifetime total.",
       "The top shows your live total time (seconds up to years, e.g. 2h 30m 05s), your Global rank and your Friends rank side by side. Refresh saves your latest seconds, then reloads both lists.",
-      "Global shows the top 100 with a podium for the top three. Friends ranks you against your friends and anyone you've messaged. Your row is highlighted and ticks live. Switching between them never resets your time.",
+      "Global shows the top 100 registered accounts with a podium for the top three, by name only. Brand-new accounts appear too, at 0s.",
+      "Friends ranks you against friends you've added and anyone you've messaged who has an account, with each person's email under their name. Your row is highlighted and ticks live. Switching between Global and Friends never resets your time.",
       "After 7 minutes of inactivity you're signed out automatically, so idle time can't climb the board.",
       "Guests see a sign-in prompt; time is only counted for signed-in accounts.",
     ],

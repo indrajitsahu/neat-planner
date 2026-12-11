@@ -117,6 +117,9 @@ interface Actions {
   addFriend: (f: TravelFriend) => void;
   addDirectMessage: (m: DirectMessage) => void;
   updateDirectMessage: (id: string, patch: Partial<DirectMessage>) => void;
+  deleteDirectMessage: (id: string) => void;
+  deleteDirectThread: (email: string) => void;
+  clearTripMessages: (tripId: string) => void;
   toggleReminder: (id: string, date: ISODate) => void;
   removeReminder: (id: string) => void;
   setWater: (date: ISODate, n: number) => void;
@@ -135,6 +138,7 @@ interface Actions {
   resetData: () => void;
   clearAllData: () => void;
   loadDemoData: () => void;
+  removeDemoItems: () => void;
 }
 
 export type PlannerStore = PlannerData & UIState & Actions & Phase3Actions;
@@ -150,7 +154,17 @@ const setKey = <V>(rec: Record<string, V>, key: string, value: V | undefined) =>
 };
 
 // Blank planner: every collection empty, keeping the default settings shape
-const emptyData = (): Omit<PlannerData, "settings"> => {
+let demoIdCache: Set<string> | null = null;
+function demoIds() {
+  if (!demoIdCache) {
+    demoIdCache = new Set();
+    for (const v of Object.values(createSeed(todayISO())))
+      if (Array.isArray(v)) for (const x of v) if (x && typeof x === "object" && typeof (x as { id?: unknown }).id === "string") demoIdCache.add((x as { id: string }).id);
+  }
+  return demoIdCache;
+}
+
+export const emptyData = (): Omit<PlannerData, "settings"> => {
   const { settings: _s, ...seed } = createSeed(todayISO());
   return Object.fromEntries(
     Object.entries(seed).map(([k, v]) => [k, Array.isArray(v) ? [] : {}]),
@@ -375,6 +389,9 @@ export const usePlanner = create<PlannerStore>()(
       },
       addDirectMessage: (m) => set((s) => ({ directMessages: [...s.directMessages, m] })),
       updateDirectMessage: (id, patch) => set((s) => ({ directMessages: patchById(s.directMessages, id, patch) })),
+      deleteDirectMessage: (id) => set((s) => ({ directMessages: s.directMessages.filter((m) => m.id !== id) })),
+      deleteDirectThread: (email) => set((s) => ({ directMessages: s.directMessages.filter((m) => m.friendEmail !== email) })),
+      clearTripMessages: (tripId) => set((s) => ({ tripMessages: s.tripMessages.filter((m) => m.tripId !== tripId) })),
       toggleReminder: (id, date) =>
         set((s) => ({
           reminders: s.reminders.map((r) => (r.id === id ? { ...r, doneOn: r.doneOn ? undefined : date } : r)),
@@ -413,6 +430,18 @@ export const usePlanner = create<PlannerStore>()(
       // Both keep appearance settings (theme, currency, goals); only the planner content changes
       clearAllData: () => set((s) => ({ ...emptyData(), settings: s.settings })),
       loadDemoData: () => set((s) => ({ ...createSeed(todayISO()), settings: s.settings })),
+      // Sample items have fixed ids and real ones random ids, so any sample that leaked into an account can go
+      removeDemoItems: () =>
+        set((s) => {
+          const ids = demoIds();
+          const patch: Record<string, unknown> = {};
+          for (const [k, v] of Object.entries(s)) {
+            if (!Array.isArray(v)) continue;
+            const kept = v.filter((x: { id?: string }) => !(x && typeof x === "object" && x.id && ids.has(x.id)));
+            if (kept.length !== v.length) patch[k] = kept;
+          }
+          return patch;
+        }),
 
       ...phase3Actions(set),
     }),
@@ -428,7 +457,10 @@ export const usePlanner = create<PlannerStore>()(
         ) as unknown as PlannerData;
       },
       migrate: (persisted, version) => {
-        const seed = createSeed(todayISO());
+        // Account data (cache owned by a signed-in user) never gets samples filled in
+        const account = typeof localStorage !== "undefined" && !!localStorage.getItem("neat-owner");
+        const demo = createSeed(todayISO());
+        const seed = (account ? { ...demo, ...emptyData(), settings: demo.settings } : demo) as PlannerData;
         const old = persisted as Partial<PlannerData>;
         const s: PlannerData = { ...seed, ...old, settings: { ...seed.settings, ...old.settings } };
         if (version < 2) {
@@ -441,7 +473,7 @@ export const usePlanner = create<PlannerStore>()(
           s.stepsLog = old.stepsLog ?? {};
           s.moodLogs = old.moodLogs ?? seed.moodLogs;
         }
-        if (version < 3) {
+        if (version < 3 && !account) {
           // Phase 3 collections were empty placeholders before; fill any still empty with samples
           const p3 = createPhase3Seed(todayISO());
           for (const key of Object.keys(p3) as (keyof typeof p3)[]) {
@@ -449,7 +481,7 @@ export const usePlanner = create<PlannerStore>()(
           }
         }
         if (version < 5) {
-          s.nutritionLogs = old.nutritionLogs ?? createNutritionSeed(todayISO());
+          s.nutritionLogs = old.nutritionLogs ?? (account ? {} : createNutritionSeed(todayISO()));
           s.drafts = old.drafts ?? {};
         }
         if (version < 6) s.visionBoards = old.visionBoards ?? [];
