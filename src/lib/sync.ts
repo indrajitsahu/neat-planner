@@ -49,8 +49,8 @@ async function quietly(fn: () => void | Promise<unknown>) {
 
 // Light/dark mode and colour theme belong to the person at the screen, not to the data being loaded
 const appearance = () => {
-  const { theme, palette } = usePlanner.getState().settings;
-  return { theme, palette };
+  const { theme, palette, language } = usePlanner.getState().settings;
+  return { theme, palette, language };
 };
 const keepAppearance = (look: ReturnType<typeof appearance>) =>
   usePlanner.setState((s) => ({ settings: { ...s.settings, ...look } }));

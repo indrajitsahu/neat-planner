@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Reorder, useDragControls } from "framer-motion";
-import { GripVertical, Plus } from "lucide-react";
+import { ChevronDown, ChevronUp, Plus } from "lucide-react";
 import { usePlanner } from "@/store";
 import { useProgressSource } from "@/store/hooks";
 import { dayProgress } from "@/store/selectors";
@@ -16,6 +16,7 @@ import {
   Collapse,
   DateNav,
   IconButton,
+  ProgressBar,
   ProgressRing,
   RowMenu,
   Strike,
@@ -23,6 +24,8 @@ import {
 } from "@/components/ui";
 import { MoodModal, closedMood, type MoodModalState } from "@/features/mood/MoodModal";
 import { MoodTimeline, MoodWeek } from "@/features/mood/MoodTimeline";
+import { ReminderBell } from "@/features/reminders/Reminders";
+import { useTranslation } from "@/i18n";
 import { NutritionAnalytics } from "@/features/nutrition/Nutrition";
 
 const SECTION_COLORS = ["#e0a25e", "#d9a0a8", "#a3a09a", "#86ad83", "#7fa0c4"];
@@ -189,6 +192,7 @@ function SectionCard({ section, date }: { section: SelfCareSection; date: ISODat
 
   const [adding, setAdding] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const { t } = useTranslation();
   const [product, setProduct] = useState("");
   const [note, setNote] = useState("");
 
@@ -214,7 +218,12 @@ function SectionCard({ section, date }: { section: SelfCareSection; date: ISODat
             </span>
           )
         }
-        meta={`${done}/${steps.length}`}
+        meta={
+          <span className="text-base font-semibold text-ink tabular-nums">
+            {done}
+            <span className="text-ink-faint">/{steps.length}</span>
+          </span>
+        }
         action={
           <RowMenu
             items={[
@@ -228,12 +237,30 @@ function SectionCard({ section, date }: { section: SelfCareSection; date: ISODat
           />
         }
       />
+      {steps.length > 0 && (
+        <div className="-mt-1 mb-3">
+          <ProgressBar value={Math.round((done / steps.length) * 100)} color={section.color} hatched />
+        </div>
+      )}
       <Reorder.Group axis="y" values={steps.map((s) => s.id)} onReorder={(ids) => reorder(section.id, ids)} className="space-y-0.5">
         {steps.map((s) => (
-          <StepRow key={s.id} step={s} date={date} status={log?.[s.id]} />
+          <StepRow
+            key={s.id}
+            step={s}
+            date={date}
+            status={log?.[s.id]}
+            onMove={(dir) => {
+              const ids = steps.map((x) => x.id);
+              const i = ids.indexOf(s.id);
+              const j = i + dir;
+              if (j < 0 || j >= ids.length) return;
+              [ids[i], ids[j]] = [ids[j], ids[i]];
+              reorder(section.id, ids);
+            }}
+          />
         ))}
       </Reorder.Group>
-      {steps.length === 0 && <p className="py-2 text-sm text-ink-faint">No steps yet.</p>}
+      {steps.length === 0 && <p className="py-2 text-sm text-ink-faint">{t("No steps yet.")}</p>}
       <Collapse open={adding}>
         <form
           className="mt-2 space-y-2"
@@ -255,13 +282,23 @@ function SectionCard({ section, date }: { section: SelfCareSection; date: ISODat
         </form>
       </Collapse>
       <button type="button" onClick={() => setAdding((a) => !a)} className="mt-3 w-full text-center text-sm text-ink-soft hover:text-ink">
-        {adding ? "Done adding" : "+ Add step"}
+        {adding ? "Done adding" : t("+ Add step")}
       </button>
     </Card>
   );
 }
 
-function StepRow({ step, date, status }: { step: SelfCareStep; date: ISODate; status?: "done" | "skipped" }) {
+function StepRow({
+  step,
+  date,
+  status,
+  onMove,
+}: {
+  step: SelfCareStep;
+  date: ISODate;
+  status?: "done" | "skipped";
+  onMove: (dir: -1 | 1) => void;
+}) {
   const controls = useDragControls();
   const cycle = usePlanner((s) => s.cycleStep);
   const update = usePlanner((s) => s.updateStep);
@@ -274,7 +311,7 @@ function StepRow({ step, date, status }: { step: SelfCareStep; date: ISODate; st
       value={step.id}
       dragListener={false}
       dragControls={controls}
-      className="relative flex items-center gap-3 rounded-2xl bg-transparent py-2"
+      className="group relative flex items-center gap-3 rounded-2xl bg-transparent py-2"
       whileDrag={{ scale: 1.02, boxShadow: "0 12px 28px -8px rgba(0,0,0,0.25)", background: "var(--glass-strong)" }}
     >
       <CheckCircle
@@ -308,12 +345,27 @@ function StepRow({ step, date, status }: { step: SelfCareStep; date: ISODate; st
               <Strike on={status === "done"}>
                 <span className={cn(status === "skipped" && "text-ink-faint")}>{step.product}</span>
               </Strike>
-              {step.toBuy && <span className="shrink-0 rounded-full bg-accent/20 px-1.5 py-px text-[10px] font-semibold text-accent">to buy</span>}
+              {/* Orange when set (also on the Self-care restock grocery list); faint on hover to add */}
+              <button
+                type="button"
+                onClick={() => toggleToBuy(step.id)}
+                aria-pressed={step.toBuy}
+                title={step.toBuy ? "On your grocery list. Click to remove" : "Add to grocery list"}
+                className={cn(
+                  "shrink-0 rounded-full px-1.5 py-px text-[10px] font-semibold transition",
+                  step.toBuy
+                    ? "bg-[#f59e0b]/20 text-[#d97706]"
+                    : "border border-dashed border-line text-ink-faint opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:hidden",
+                )}
+              >
+                to buy
+              </button>
             </p>
             {step.note && <p className="truncate text-xs text-ink-faint">{step.note}</p>}
           </>
         )}
       </div>
+      <ReminderBell tab="self-care" itemId={step.id} title={step.product} />
       <RowMenu
         items={[
           { label: "Edit", onClick: () => setEditing(true) },
@@ -321,14 +373,18 @@ function StepRow({ step, date, status }: { step: SelfCareStep; date: ISODate; st
           { label: "Delete", danger: true, onClick: () => del(step.id) },
         ]}
       />
-      <button
-        type="button"
-        aria-label={`Drag to reorder ${step.product}`}
-        onPointerDown={(e) => controls.start(e)}
-        className="grid size-7 shrink-0 cursor-grab touch-none place-items-center rounded-full text-ink-faint hover:bg-track hover:text-ink active:cursor-grabbing"
+      {/* Up/down to reorder by tap; press and drag the pill to move further */}
+      <div
+        onPointerDown={(e) => e.target === e.currentTarget && controls.start(e)}
+        className="flex shrink-0 touch-none flex-col items-center rounded-full border border-line bg-glass-strong"
       >
-        <GripVertical size={15} />
-      </button>
+        <button type="button" aria-label={`Move ${step.product} up`} onClick={() => onMove(-1)} className="grid h-4 w-7 place-items-center rounded-t-full text-ink-faint hover:text-ink">
+          <ChevronUp size={13} />
+        </button>
+        <button type="button" aria-label={`Move ${step.product} down`} onClick={() => onMove(1)} className="grid h-4 w-7 place-items-center rounded-b-full text-ink-faint hover:text-ink">
+          <ChevronDown size={13} />
+        </button>
+      </div>
     </Reorder.Item>
   );
 }

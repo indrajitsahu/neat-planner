@@ -20,6 +20,7 @@ import type { ISODate, Workout } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { GoalCelebration, MomentumChart, WeeklyPlan, useStreaks, weekdayIndex } from "./Momentum";
 import { FuelCard } from "@/features/nutrition/Nutrition";
+import { ReminderBell } from "@/features/reminders/Reminders";
 import {
   Card,
   CardHeader,
@@ -279,6 +280,7 @@ function WorkoutLog({
                       <span className="hidden text-xs tabular-nums text-ink-soft sm:block">{w.durationMin} min</span>
                       <span className="hidden truncate text-xs text-ink-faint sm:block">{w.notes}</span>
                       <CheckCircle size={22} state={w.done ? "done" : "empty"} label={`Mark ${t?.name ?? "workout"} done`} onClick={() => toggle(w.id)} />
+                      <ReminderBell tab="fitness" itemId={w.id} title={t?.name ?? "Workout"} />
                       <RowMenu
                         items={[
                           { label: "Edit", onClick: () => onEdit(w) },
@@ -376,11 +378,15 @@ function TrainingDays({ date }: { date: ISODate }) {
   const diff = monthDone.length - lastMonthDone;
 
   return (
-    <section className="relative rounded-[28px] bg-[#1f1d1b] p-5 text-[#f2efea] shadow-xl hover:z-10 dark:bg-white/[0.04] dark:ring-1 dark:ring-white/10 sm:p-6">
-      <div className="mb-4 flex items-center justify-between">
+    <section className="relative rounded-[24px] bg-inverse p-5 text-on-inverse shadow-xl hover:z-10 sm:p-6">
+      <div className="mb-3 flex items-center justify-between">
         <h2 className="text-[17px] font-semibold">Training days</h2>
         <span className="text-xs opacity-60">{fmt(month, { month: "long" })}</span>
       </div>
+      <p className="mb-4 flex items-baseline gap-2">
+        <span className="text-5xl font-semibold leading-none tracking-tight tabular-nums">{new Set(monthDone.map((w) => w.date)).size}</span>
+        <span className="text-sm opacity-60">Days</span>
+      </p>
       <div className="grid grid-cols-7 gap-1.5 text-center text-[10px] opacity-50">
         {grid.slice(0, 7).map((d) => (
           <span key={d}>{fmt(d, { weekday: "short" }).slice(0, 2)}</span>
@@ -398,11 +404,11 @@ function TrainingDays({ date }: { date: ISODate }) {
               title={status === "none" ? "No workout" : status[0].toUpperCase() + status.slice(1)}
               className={cn(
                 "mx-auto grid aspect-square w-full max-w-9 place-items-center rounded-full text-[11px] font-medium tabular-nums transition hover:scale-105",
-                status === "done" && "bg-[#86ad83] text-[#1f1d1b]",
-                status === "planned" && "border border-white/60",
-                status === "missed" && "border border-dashed border-[#e0726b] text-[#e0726b]",
-                status === "none" && "bg-white/[0.07] text-white/60",
-                d === date && "ring-2 ring-white ring-offset-2 ring-offset-[#1f1d1b]",
+                status === "done" && "bg-sage text-inverse",
+                status === "planned" && "border border-on-inverse/60",
+                status === "missed" && "border border-dashed border-danger text-danger",
+                status === "none" && "bg-on-inverse/[0.08] text-on-inverse/60",
+                d === date && "ring-2 ring-on-inverse ring-offset-2 ring-offset-inverse",
               )}
             >
               {fmt(d, { day: "numeric" })}
@@ -412,16 +418,16 @@ function TrainingDays({ date }: { date: ISODate }) {
       </div>
       <div className="mt-4 flex flex-wrap gap-3 text-[11px] opacity-70">
         <span className="flex items-center gap-1.5">
-          <span className="size-2.5 rounded-full bg-[#86ad83]" /> Done
+          <span className="size-2.5 rounded-full bg-sage" /> Done
         </span>
         <span className="flex items-center gap-1.5">
-          <span className="size-2.5 rounded-full border border-white/60" /> Planned
+          <span className="size-2.5 rounded-full border border-on-inverse/60" /> Planned
         </span>
         <span className="flex items-center gap-1.5">
-          <span className="size-2.5 rounded-full border border-dashed border-[#e0726b]" /> Missed
+          <span className="size-2.5 rounded-full border border-dashed border-danger" /> Missed
         </span>
       </div>
-      <p className="mt-3 border-t border-white/10 pt-3 text-xs">
+      <p className="mt-3 border-t border-on-inverse/10 pt-3 text-xs">
         {monthDone.length} workouts - {minutes ? fmtDuration(minutes) : "0m"} - {diff >= 0 ? "+" : ""}
         {diff} vs last month
       </p>

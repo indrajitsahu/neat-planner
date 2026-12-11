@@ -2,15 +2,51 @@
 
 import { motion, AnimatePresence } from "framer-motion";
 import { Check, ChevronLeft, ChevronRight, Ellipsis, X } from "lucide-react";
-import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import { Popover } from "./Select";
+import { useTranslation } from "@/i18n";
 
 export function Card({ className, ...props }: ComponentProps<"section">) {
   // focus-within lifts the card so an open row menu is not covered by the next card
-  return <section className={cn("glass relative min-w-0 rounded-[28px] p-5 hover:z-10 focus-within:z-20 sm:p-6", className)} {...props} />;
+  return <section className={cn("glass relative min-w-0 rounded-[24px] p-5 hover:z-10 focus-within:z-20 sm:p-6", className)} {...props} />;
 }
+
+// Small quick-date chips (Today / Tomorrow / Next week / Custom) under quick-add bars
+export function QuickChips<K extends string>({
+  options,
+  value,
+  onPick,
+}: {
+  options: { key: K; label: string; icon?: ReactNode }[];
+  value?: K;
+  onPick: (k: K) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {options.map((o) => (
+        <button
+          key={o.key}
+          type="button"
+          onClick={() => onPick(o.key)}
+          aria-pressed={value === o.key}
+          className={cn(
+            "flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition",
+            value === o.key ? "border-transparent bg-accent text-white" : "border-line text-ink-soft hover:bg-track hover:text-ink",
+          )}
+        >
+          {o.icon}
+          {t(o.label)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// A sortable wrapper (Today) puts its drag handle here so it shows in the card's header
+export const DragHandleContext = createContext<ReactNode>(null);
 
 export function CardHeader({
   title,
@@ -23,9 +59,14 @@ export function CardHeader({
   action?: ReactNode;
   className?: string;
 }) {
+  const { t } = useTranslation();
+  const handle = useContext(DragHandleContext);
   return (
     <div className={cn("mb-4 flex items-center justify-between gap-3", className)}>
-      <h2 className="text-[17px] font-semibold tracking-tight">{title}</h2>
+      <h2 className="flex min-w-0 items-center gap-1.5 text-[17px] font-semibold tracking-tight">
+        {handle}
+        {typeof title === "string" ? t(title) : title}
+      </h2>
       <div className="flex items-center gap-2">
         {meta !== undefined && <span className="text-xs text-ink-soft tabular-nums">{meta}</span>}
         {action}
@@ -34,9 +75,9 @@ export function CardHeader({
   );
 }
 
-export function ProgressBar({ value, color = "var(--accent)" }: { value: number; color?: string }) {
+export function ProgressBar({ value, color = "var(--accent)", hatched }: { value: number; color?: string; hatched?: boolean }) {
   return (
-    <div className="h-1.5 w-full overflow-hidden rounded-full bg-track">
+    <div className={cn("w-full overflow-hidden rounded-full", hatched ? "hatched h-2.5" : "h-1.5 bg-track")}>
       <motion.div
         className="h-full rounded-full"
         style={{ background: color }}
@@ -169,6 +210,7 @@ export function PillButton({ className, active, ...props }: ComponentProps<"butt
 export function RowMenu({ items }: { items: { label: string; onClick: () => void; danger?: boolean }[] }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLButtonElement>(null);
+  const { t } = useTranslation();
   return (
     <>
       <button
@@ -195,7 +237,7 @@ export function RowMenu({ items }: { items: { label: string; onClick: () => void
               }}
               className={cn("block w-full whitespace-nowrap rounded-xl px-3 py-1.5 text-left hover:bg-track", it.danger && "text-danger")}
             >
-              {it.label}
+              {t(it.label)}
             </button>
           ))}
         </div>
@@ -251,6 +293,7 @@ export function Modal({
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [open, onClose]);
+  const { t } = useTranslation();
   if (typeof document === "undefined") return null;
   // Portal: page transitions use transforms, which would trap position:fixed
   return createPortal(
@@ -273,7 +316,7 @@ export function Modal({
             transition={{ type: "spring", stiffness: 380, damping: 32 }}
           >
             <div className="mb-4 flex items-center justify-between gap-3">
-              <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
+              <h2 className="text-lg font-semibold tracking-tight">{typeof title === "string" ? t(title) : title}</h2>
               <IconButton variant="ghost" aria-label="Close" onClick={onClose}>
                 <X size={16} />
               </IconButton>
@@ -294,6 +337,7 @@ export function Chip({
   children,
   ...props
 }: ComponentProps<"button"> & { active?: boolean; color?: string }) {
+  const { t } = useTranslation();
   return (
     <button
       type="button"
@@ -306,7 +350,7 @@ export function Chip({
       {...props}
     >
       {color && <span className="size-2 rounded-full" style={{ background: color }} />}
-      {children}
+      {typeof children === "string" ? t(children) : children}
     </button>
   );
 }
@@ -320,6 +364,7 @@ export function Segmented<T extends string>({
   options: readonly T[];
   onChange: (v: T) => void;
 }) {
+  const { t } = useTranslation();
   return (
     <div className="glass inline-flex rounded-full p-1">
       {options.map((o) => (
@@ -333,7 +378,7 @@ export function Segmented<T extends string>({
             value === o ? "bg-inverse text-on-inverse" : "text-ink-soft hover:text-ink",
           )}
         >
-          {o}
+          {t(o)}
         </button>
       ))}
     </div>
@@ -341,15 +386,17 @@ export function Segmented<T extends string>({
 }
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {
+  const { t } = useTranslation();
   return (
     <label className="block space-y-1.5">
-      <span className="block text-xs font-medium text-ink-soft">{label}</span>
+      <span className="block text-xs font-medium text-ink-soft">{t(label)}</span>
       {children}
     </label>
   );
 }
 
-export function PrimaryButton({ className, ...props }: ComponentProps<"button">) {
+export function PrimaryButton({ className, children, ...props }: ComponentProps<"button">) {
+  const { t } = useTranslation();
   return (
     <button
       className={cn(
@@ -357,7 +404,9 @@ export function PrimaryButton({ className, ...props }: ComponentProps<"button">)
         className,
       )}
       {...props}
-    />
+    >
+      {typeof children === "string" ? t(children) : children}
+    </button>
   );
 }
 
@@ -376,6 +425,7 @@ export function DateNav({
   todayLabel?: string;
   isToday?: boolean;
 }) {
+  const { t } = useTranslation();
   return (
     <div className="flex items-center gap-2">
       <IconButton variant="ghost" aria-label="Previous" onClick={onPrev}>
@@ -387,7 +437,7 @@ export function DateNav({
       </IconButton>
       {onToday && (
         <PillButton onClick={onToday} disabled={isToday}>
-          {todayLabel}
+          {t(todayLabel)}
         </PillButton>
       )}
     </div>

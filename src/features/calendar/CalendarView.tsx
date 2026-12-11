@@ -1,18 +1,32 @@
 "use client";
 
+import { useTravelCloud } from "@/features/travel/cloud";
+import { onDate } from "@/lib/tasks";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { AnimatePresence } from "framer-motion";
-import { ListChecks, Plus, Trash2 } from "lucide-react";
+import { ListChecks, Plus, Trash2, Bell, Plane } from "lucide-react";
 import { TaskRow } from "@/features/work/WorkView";
 import { usePlanner } from "@/store";
 import { addMonths, fmt, formatTime, monthGrid, startOfMonth, todayISO } from "@/lib/date";
 import { averageMood } from "@/lib/mood";
 import type { CalendarEvent, ISODate } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { ReminderBell, TickButton } from "@/features/reminders/Reminders";
 import { Card, CardHeader, DateNav, Field, IconButton, Modal, PrimaryButton, inputCls } from "@/components/ui";
 
 const EVENT_COLORS = ["#a8a29a", "#e0a25e", "#86ad83", "#7fa0c4", "#d98ca0"];
+// Trip plans (local and shared) shown read-only alongside events
+function useTripEvents(): CalendarEvent[] {
+  const plans = usePlanner((s) => s.tripPlans);
+  const cloud = useTravelCloud((s) => s.trips);
+  return useMemo(
+    () =>
+      [...plans, ...cloud.flatMap((b) => b.plans)].map((p) => ({ id: `trip-${p.id}`, title: p.title, date: p.date, time: p.time, note: p.location, color: "#38bdf8" })),
+    [plans, cloud],
+  );
+}
+
 const byDateTime = (a: CalendarEvent, b: CalendarEvent) =>
   (a.date + (a.time ?? "")).localeCompare(b.date + (b.time ?? ""));
 
@@ -36,11 +50,12 @@ export function CalendarView() {
   const today = todayISO();
 
   const grid = useMemo(() => monthGrid(month), [month]);
+  const tripEvents = useTripEvents();
   const byDay = useMemo(() => {
     const m = new Map<ISODate, CalendarEvent[]>();
-    for (const e of [...events].sort(byDateTime)) m.set(e.date, [...(m.get(e.date) ?? []), e]);
+    for (const e of [...events, ...tripEvents].sort(byDateTime)) m.set(e.date, [...(m.get(e.date) ?? []), e]);
     return m;
-  }, [events]);
+  }, [events, tripEvents]);
   const monthEvents = events.filter((e) => e.date.startsWith(month.slice(0, 7))).sort(byDateTime);
 
   const openDay = (d: ISODate) => {
@@ -202,18 +217,38 @@ function DayDetail({ date }: { date: ISODate }) {
   const addEvent = usePlanner((s) => s.addEvent);
   const deleteEvent = usePlanner((s) => s.deleteEvent);
   const list = events.filter((e) => e.date === date).sort(byDateTime);
-  const taskCount = tasks.filter((t) => t.date === date).length;
+  const travel = useTripEvents().filter((e) => e.date === date);
+  const taskCount = tasks.filter((t) => onDate(t, date)).length;
   const workoutCount = workouts.filter((w) => w.date === date).length;
 
   const [title, setTitle] = useState("");
   const [time, setTime] = useState("");
   const [note, setNote] = useState("");
   const [color, setColor] = useState(EVENT_COLORS[0]);
+  const addReminder = usePlanner((s) => s.addReminder);
+  const reminders = usePlanner((s) => s.reminders);
+  const dayReminders = reminders.filter((r) => r.triggerAt?.startsWith(date) && !r.sourceItemId && !r.doneOn);
+  const [remText, setRemText] = useState("");
+  const [remTime, setRemTime] = useState("09:00");
 
   return (
     <div className="space-y-5">
       <ul className="space-y-2">
-        {list.length === 0 && <li className="text-sm text-ink-faint">No events on this day.</li>}
+        {list.length === 0 && travel.length === 0 && <li className="text-sm text-ink-faint">No events on this day.</li>}
+        {travel.map((e) => (
+          <li key={e.id}>
+            <Link href="/travel" className="flex items-center gap-3 rounded-2xl p-3 tint-pill [--tint:#38bdf8]">
+              <Plane size={15} className="shrink-0 text-[#0ea5e9]" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium">{e.title}</p>
+                <p className="text-xs text-ink-faint">
+                  {e.time ? formatTime(e.time) : "Any time"}
+                  {e.note && ` - ${e.note}`} - Travel
+                </p>
+              </div>
+            </Link>
+          </li>
+        ))}
         {list.map((e) => (
           <li key={e.id} className="flex items-center gap-3 rounded-2xl bg-track/60 p-3">
             <span className="h-8 w-1 rounded-full" style={{ background: e.color ?? EVENT_COLORS[0] }} />
@@ -224,6 +259,7 @@ function DayDetail({ date }: { date: ISODate }) {
                 {e.note && ` - ${e.note}`}
               </p>
             </div>
+            <ReminderBell tab="calendar" itemId={e.id} title={e.title} />
             <IconButton variant="ghost" aria-label={`Delete ${e.title}`} onClick={() => deleteEvent(e.id)}>
               <Trash2 size={14} />
             </IconButton>
@@ -245,7 +281,7 @@ function DayDetail({ date }: { date: ISODate }) {
         <p className="text-sm font-semibold">Add event</p>
         <div className="flex gap-2">
           <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Event title" aria-label="Event title" className={inputCls} />
-          <input type="time" value={time} onChange={(e) => setTime(e.target.value)} aria-label="Time (optional)" className={cn(inputCls, "w-32")} />
+          <input type="time" value={time} onChange={(e) => setTime(e.target.value)} aria-label="Time (optional)" className={cn(inputCls, "w-36")} />
         </div>
         <Field label="Note">
           <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" className={inputCls} />
@@ -269,6 +305,28 @@ function DayDetail({ date }: { date: ISODate }) {
         </PrimaryButton>
       </form>
 
+      <form
+        className="space-y-2 border-t border-line pt-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!remText.trim() || !remTime) return;
+          addReminder(remText.trim(), date, `${date}T${remTime}`, "calendar");
+          setRemText("");
+        }}
+      >
+        <p className="text-sm font-semibold">Add reminder</p>
+        {dayReminders.map((r) => (
+          <p key={r.id} className="flex items-center gap-2 text-xs text-ink-soft">
+            <Bell size={12} className="text-accent" /> {formatTime(r.triggerAt!.slice(11))} - {r.text}
+          </p>
+        ))}
+        <div className="flex gap-2">
+          <input value={remText} onChange={(e) => setRemText(e.target.value)} placeholder="Remind me to..." aria-label="Reminder" className={inputCls} />
+          <input type="time" value={remTime} onChange={(e) => setRemTime(e.target.value)} aria-label="Reminder time" className={cn(inputCls, "w-36")} />
+          <TickButton disabled={!remText.trim()} label="Save reminder" />
+        </div>
+      </form>
+
       {(taskCount > 0 || workoutCount > 0) && (
         <p className="text-xs text-ink-soft">
           Also this day: {taskCount} task{taskCount === 1 ? "" : "s"}, {workoutCount} workout{workoutCount === 1 ? "" : "s"}.{" "}
@@ -283,7 +341,7 @@ function DayDetail({ date }: { date: ISODate }) {
 
 function DayTasks({ date }: { date: ISODate }) {
   const tasks = usePlanner((s) => s.tasks);
-  const list = tasks.filter((t) => t.date === date).sort((a, b) => (a.time ?? "99").localeCompare(b.time ?? "99") || a.createdAt - b.createdAt);
+  const list = tasks.filter((t) => onDate(t, date)).sort((a, b) => (a.time ?? "99").localeCompare(b.time ?? "99") || a.createdAt - b.createdAt);
   return (
     <div className="space-y-3">
       {list.length === 0 ? (

@@ -6,6 +6,7 @@ import { usePlanner } from "@/store";
 import { displayName, setViewMode, signOut, useSync, wipeAccountData, type SyncStatus } from "@/lib/sync";
 import { getSupabase } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
+import { NotificationsToggle } from "@/features/reminders/Reminders";
 import { Field, Modal, PrimaryButton, Segmented, inputCls } from "@/components/ui";
 
 const BADGE: Record<SyncStatus, { label: string; icon: typeof Cloud; title: string }> = {
@@ -240,6 +241,7 @@ function ProfileTab({ onSignIn, onClose }: { onSignIn: () => void; onClose: () =
     return (
       <div className="space-y-3 text-sm text-ink-soft">
         <p>You are using Neat Planner as a guest. Everything is saved in this browser only.</p>
+        <NotificationsToggle />
         {enabled && (
           <PrimaryButton onClick={onSignIn}>
             <span className="flex items-center justify-center gap-2">
@@ -286,6 +288,7 @@ function ProfileTab({ onSignIn, onClose }: { onSignIn: () => void; onClose: () =
       <Field label="Email">
         <input value={user.email ?? ""} readOnly className={cn(inputCls, "text-ink-soft")} />
       </Field>
+      <NotificationsToggle />
       <div className="flex items-center gap-2 pt-1">
         <button type="submit" className="h-10 rounded-xl bg-inverse px-4 text-sm font-semibold text-on-inverse">
           Save

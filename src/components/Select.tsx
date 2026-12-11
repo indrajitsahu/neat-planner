@@ -91,6 +91,7 @@ export interface SelectOption<T extends string> {
   value: T;
   label: string;
   dot?: string; // colour shown before the label
+  hint?: string; // muted text after the label, menu only
 }
 
 // Theme-aware replacement for <select>. Controlled (value/onChange) or uncontrolled (defaultValue + name for forms).
@@ -186,6 +187,7 @@ export function Select<T extends string>({
             >
               {o.dot && <span className="size-2 shrink-0 rounded-full" style={{ background: o.dot }} />}
               <span className="flex-1 whitespace-nowrap">{o.label}</span>
+              {o.hint && <span className="whitespace-nowrap text-xs text-ink-faint">{o.hint}</span>}
               {o.value === current && <Check size={13} className="text-ink-soft" />}
             </li>
           ))}

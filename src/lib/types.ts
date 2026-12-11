@@ -9,6 +9,9 @@ export type Currency = "INR" | "USD";
 export type Priority = "low" | "medium" | "high" | "highest" | "critical";
 export type PaperTheme = "light" | "dark" | "auto";
 
+// Today grid cell: column x, width w and row y in 8px rows; heights come from the cards themselves
+export type GridCell = { i: string; x: number; y: number; w: number };
+
 export interface Settings {
   theme: Theme;
   currency: Currency;
@@ -19,6 +22,46 @@ export interface Settings {
   fitnessPlan: string[]; // Mon..Sun plan text
   calorieGoal: number;
   proteinGoal: number;
+  desktopNotifications?: boolean;
+  confirmBeforeDelete?: boolean; // undefined counts as on
+  todayGridLayout?: { lg?: GridCell[]; md?: GridCell[] };
+  navTabOrder?: string[];
+  notifs?: { read: string[]; dismissed: string[]; toasted: string[]; snoozed: Record<string, number> };
+  activeTripId?: string;
+  language?: string;
+}
+
+// Vision board. Positions and sizes are fractions of the board width, like notebook images
+export type BoardItemKind = "photo" | "sticker" | "text" | "note" | "tape" | "pin";
+
+export interface BoardItem {
+  id: string;
+  kind: BoardItemKind;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+  z: number;
+  src?: string; // photo, or an SVG sticker as a data URL
+  emoji?: string; // built-in sticker
+  badge?: string; // built-in word sticker
+  frame?: "polaroid" | "rounded" | "none";
+  text?: string;
+  font?: "sans" | "serif" | "hand";
+  size?: number; // text size as a fraction of board width
+  color?: string;
+  align?: "left" | "center" | "right";
+  background?: string; // text card fill (colour or gradient)
+  variant?: string; // tape: solid | pastel | striped; pin: pin | clip
+}
+
+export interface VisionBoard {
+  id: string;
+  title: string;
+  style: string;
+  items: BoardItem[];
+  updatedAt: number;
 }
 
 // Nutrition
@@ -52,15 +95,43 @@ export interface DayMeta {
 }
 
 // Work
+export interface TaskRepeat {
+  every: number;
+  unit: "day" | "week" | "month" | "year";
+  weekdays?: boolean; // daily, skipping Saturday and Sunday
+}
+
+export interface TaskStep {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+export interface Attachment {
+  id: string;
+  name: string;
+  type: string;
+  size: number; // bytes, after compression
+  data: string; // data URL
+}
+
+// All later fields are optional so tasks saved before they existed keep working
 export interface WorkTask {
   id: string;
   title: string;
-  date: ISODate;
+  date: ISODate; // the day it is planned for, also its due date
   time?: Time; // undefined = Anytime
   priority: Priority;
   done: boolean;
   inProgress?: boolean;
   createdAt: number;
+  starred?: boolean;
+  myDay?: ISODate; // day it was added to My Day; lapses on later days
+  steps?: TaskStep[];
+  note?: string;
+  repeat?: TaskRepeat;
+  repeatUntil?: ISODate;
+  attachments?: Attachment[];
 }
 
 // Calendar
@@ -124,11 +195,19 @@ export interface Tracker {
   unit?: string;
 }
 
+export type ReminderRepeat = "daily" | "weekly" | "monthly";
+
+// One collection for every reminder: plain Today ones, and ones attached to an item in any tab
 export interface Reminder {
   id: string;
   text: string;
   createdOn: ISODate;
   doneOn?: ISODate; // shown on every day from createdOn until doneOn
+  triggerAt?: string; // local "YYYY-MM-DDTHH:mm"; untimed reminders never notify
+  sourceTab?: string; // tab slug the reminder belongs to
+  sourceItemId?: string;
+  repeat?: ReminderRepeat;
+  notified?: boolean;
 }
 
 // Groceries (Phase 3)
@@ -226,6 +305,84 @@ export interface Rule {
   active: boolean;
 }
 
+// Travel
+export interface TripMember {
+  name: string;
+  email?: string;
+  color: string;
+}
+
+export interface Trip {
+  id: string;
+  title: string;
+  destination: string;
+  start: ISODate;
+  end: ISODate;
+  time?: Time;
+  cover: string; // preset key, data URL or https URL
+  lat?: number;
+  lng?: number;
+  members: TripMember[];
+  ownerId?: string; // set once shared to the cloud
+  ownerName?: string;
+}
+
+export interface TripPlan {
+  id: string;
+  tripId: string;
+  title: string;
+  date: ISODate;
+  time?: Time;
+  endTime?: Time;
+  location?: string;
+  lat?: number;
+  lng?: number;
+  cover?: string;
+  notes?: string;
+}
+
+export interface TripProposal {
+  title: string;
+  date: ISODate;
+  time?: Time;
+  location?: string;
+  cover?: string;
+  status: "pending" | "accepted" | "rejected";
+}
+
+export interface TripMessage {
+  id: string;
+  tripId: string;
+  authorId: string; // "me" for local messages, a user id for shared trips
+  authorName: string;
+  text?: string;
+  proposal?: TripProposal;
+  at: number;
+}
+
+// Travel friends (by email) and direct messages; guests keep them locally, signed-in users in Supabase
+export interface TravelFriend {
+  email: string;
+  nickname?: string;
+}
+
+// Rich content shared in a direct message
+export type DmAttachment =
+  | { type: "photo"; dataUrl: string; caption?: string }
+  | { type: "reminder"; title: string; triggerAt: string; sourceTab?: string; saved?: boolean }
+  | { type: "event" | "proposal"; title: string; date: ISODate; time?: Time; location?: string; cover?: string; status?: "pending" | "accepted" | "declined" };
+
+export interface DirectMessage {
+  id: string;
+  friendEmail: string; // the other person in the conversation
+  fromMe: boolean;
+  authorName: string;
+  text?: string;
+  proposal?: TripProposal;
+  attachment?: DmAttachment;
+  at: number;
+}
+
 export interface PlannerData {
   settings: Settings;
   dayMeta: Record<ISODate, DayMeta>;
@@ -256,4 +413,10 @@ export interface PlannerData {
   rules: Rule[];
   nutritionLogs: Record<ISODate, NutritionEntry[]>;
   drafts: Record<string, string>; // unfinished form inputs, kept across refreshes
+  visionBoards: VisionBoard[];
+  trips: Trip[];
+  tripPlans: TripPlan[];
+  tripMessages: TripMessage[];
+  travelFriends: TravelFriend[];
+  directMessages: DirectMessage[];
 }

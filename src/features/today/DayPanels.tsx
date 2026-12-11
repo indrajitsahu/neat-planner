@@ -1,14 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Droplet, Minus, Plus } from "lucide-react";
+import { Bell, CalendarDays, Clock, Droplet, Minus, Plus } from "lucide-react";
 import { usePlanner } from "@/store";
 import { scheduleFor } from "@/store/selectors";
 import { addDays, fmt, formatTime, todayISO } from "@/lib/date";
 import { MOOD_LEVELS, moodColor, sortedLogs } from "@/lib/mood";
-import type { ISODate, MoodLog } from "@/lib/types";
+import type { ISODate, MoodLog, Reminder } from "@/lib/types";
+import { NotificationsToggle, TickButton, quickStamp, reminderLabel, tabLabel } from "@/features/reminders/Reminders";
 import { cn } from "@/lib/utils";
 import {
   Card,
@@ -17,6 +18,7 @@ import {
   Collapse,
   IconButton,
   ProgressRing,
+  QuickChips,
   RowMenu,
   Strike,
   inputCls,
@@ -85,7 +87,7 @@ export function ScheduleCard({ date }: { date: ISODate }) {
           setOpen(false);
         }}
       >
-        <input type="time" value={time} onChange={(e) => setTime(e.target.value)} className={cn(inputCls, "w-28")} aria-label="Time" />
+        <input type="time" value={time} onChange={(e) => setTime(e.target.value)} className={cn(inputCls, "w-36")} aria-label="Time" />
         <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="What happens" className={inputCls} aria-label="Title" />
         <button
           type="button"
@@ -101,7 +103,13 @@ export function ScheduleCard({ date }: { date: ISODate }) {
           {blocks.map((b) => {
             const isDone = doneIds.includes(b.id);
             return (
-              <motion.li key={b.id} layout {...listItem} className="flex items-start gap-3 rounded-2xl py-2">
+              <motion.li
+                key={b.id}
+                layout
+                {...listItem}
+                style={{ ["--tint" as string]: ["var(--accent)", "var(--sky)", "var(--sage)", "var(--pink)"][blocks.indexOf(b) % 4] }}
+                className={cn("flex items-start gap-3 rounded-2xl rounded-l-md py-2 pl-2 pr-1 tint-pill", isDone && "opacity-60")}
+              >
                 <CheckCircle state={isDone ? "done" : "empty"} label={`Mark ${b.title}`} onClick={() => toggle(date, b.id)} />
                 <span className="w-16 shrink-0 pt-0.5 text-sm tabular-nums text-ink-soft">{formatTime(b.time)}</span>
                 <div className="min-w-0 flex-1 pt-0.5 text-sm">
@@ -423,11 +431,39 @@ export function RemindersCard({ date }: { date: ISODate }) {
   const toggle = usePlanner((s) => s.toggleReminder);
   const remove = usePlanner((s) => s.removeReminder);
   // Carries forward every day until ticked; stays visible (ticked) on the day it was done
-  const visible = all.filter((r) => r.createdOn <= date && (!r.doneOn || r.doneOn >= date));
+  const visible = all
+    .filter((r) => r.createdOn <= date && (!r.doneOn || r.doneOn >= date))
+    .sort((a, b) => (a.triggerAt ?? "").localeCompare(b.triggerAt ?? ""));
+  const upcoming = all.filter((r) => r.createdOn > date && !r.doneOn).sort((a, b) => (a.triggerAt ?? "").localeCompare(b.triggerAt ?? ""));
   const open = visible.filter((r) => !r.doneOn || r.doneOn > date).length;
 
   const [adding, setAdding] = useState(false);
   const [text, setText] = useState("");
+  const [at, setAt] = useState("");
+  const [chip, setChip] = useState<"today" | "tomorrow" | "week" | "custom">();
+  const atRef = useRef<HTMLInputElement>(null);
+
+  const row = (r: Reminder, upcomingRow = false) => {
+    const done = r.doneOn === date;
+    return (
+      <motion.li key={r.id} layout {...listItem} className="flex items-center gap-3 py-1.5">
+        <CheckCircle state={done ? "done" : "empty"} label={`Mark ${r.text}`} onClick={() => toggle(r.id, date)} />
+        <div className="min-w-0 flex-1 text-sm">
+          <Strike on={done}>{r.text}</Strike>
+          <p className="flex flex-wrap items-center gap-x-2 text-xs text-ink-faint">
+            {r.triggerAt && <span>{upcomingRow ? reminderLabel(r.triggerAt) : formatTime(r.triggerAt.slice(11))}</span>}
+            {!r.triggerAt && r.createdOn < date && !done && <span>Since {fmt(r.createdOn, { month: "short", day: "numeric" })}</span>}
+            {r.sourceTab && r.sourceTab !== "today" && (
+              <Link href={`/${r.sourceTab}`} className="rounded-full bg-accent/15 px-1.5 py-px text-[10px] font-semibold text-accent hover:bg-accent/25">
+                {tabLabel(r.sourceTab)}
+              </Link>
+            )}
+          </p>
+        </div>
+        <RowMenu items={[{ label: "Delete", danger: true, onClick: () => remove(r.id) }]} />
+      </motion.li>
+    );
+  };
 
   return (
     <Card>
@@ -435,46 +471,74 @@ export function RemindersCard({ date }: { date: ISODate }) {
         title="Reminders"
         meta={`${open} open`}
         action={
-          <IconButton aria-label="Add reminder" aria-expanded={adding} onClick={() => setAdding((o) => !o)}>
-            <Plus size={16} className={adding ? "rotate-45 transition" : "transition"} />
-          </IconButton>
+          <span className="flex items-center gap-1">
+            <NotificationsToggle compact />
+            <IconButton aria-label="Add reminder" aria-expanded={adding} onClick={() => setAdding((o) => !o)}>
+              <Plus size={16} className={adding ? "rotate-45 transition" : "transition"} />
+            </IconButton>
+          </span>
         }
       />
       <AddForm
         open={adding}
         onSubmit={() => {
           if (!text.trim()) return;
-          add(text.trim(), date);
+          add(text.trim(), date, at || undefined);
           setText("");
+          setAt("");
+          setChip(undefined);
           setAdding(false);
         }}
       >
-        <input autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder="Remember to..." className={inputCls} aria-label="Reminder" />
+        <div className="flex w-full flex-col gap-2">
+          <div className="flex gap-2">
+            <input autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder="Remember to..." className={inputCls} aria-label="Reminder" />
+            <TickButton disabled={!text.trim()} label="Save reminder" />
+          </div>
+          <QuickChips
+            value={chip}
+            onPick={(k) => {
+              setChip(k);
+              if (k === "custom") requestAnimationFrame(() => atRef.current?.focus());
+              else setAt(quickStamp(k));
+            }}
+            options={[
+              { key: "today", label: "Today", icon: <Bell size={11} /> },
+              { key: "tomorrow", label: "Tomorrow", icon: <Clock size={11} /> },
+              { key: "week", label: "Next week", icon: <Clock size={11} /> },
+              { key: "custom", label: "Custom", icon: <CalendarDays size={11} /> },
+            ]}
+          />
+          {(chip || at) && (
+            <input
+              ref={atRef}
+              type="datetime-local"
+              value={at}
+              onChange={(e) => {
+                setAt(e.target.value);
+                setChip("custom");
+              }}
+              aria-label="Remind at (optional)"
+              title="Remind at (optional)"
+              className={cn(inputCls, "px-2 text-xs")}
+            />
+          )}
+        </div>
       </AddForm>
-      {visible.length === 0 ? (
+      {visible.length === 0 && upcoming.length === 0 ? (
         <p className="text-sm text-ink-faint">
-          Nothing to remember. Add something with + and it stays every day until you check it off.
+          Nothing to remember. Add something with + and it stays every day until you check it off. Add a time to get a notification.
         </p>
       ) : (
         <ul className="space-y-1">
-          <AnimatePresence initial={false}>
-            {visible.map((r) => {
-              const done = r.doneOn === date;
-              return (
-                <motion.li key={r.id} layout {...listItem} className="flex items-center gap-3 py-1.5">
-                  <CheckCircle state={done ? "done" : "empty"} label={`Mark ${r.text}`} onClick={() => toggle(r.id, date)} />
-                  <div className="min-w-0 flex-1 text-sm">
-                    <Strike on={done}>{r.text}</Strike>
-                    {r.createdOn < date && !done && (
-                      <p className="text-xs text-ink-faint">Since {fmt(r.createdOn, { month: "short", day: "numeric" })}</p>
-                    )}
-                  </div>
-                  <RowMenu items={[{ label: "Delete", danger: true, onClick: () => remove(r.id) }]} />
-                </motion.li>
-              );
-            })}
-          </AnimatePresence>
+          <AnimatePresence initial={false}>{visible.map((r) => row(r))}</AnimatePresence>
         </ul>
+      )}
+      {upcoming.length > 0 && (
+        <>
+          <p className="mb-1 mt-3 text-xs font-medium text-ink-faint">Upcoming</p>
+          <ul className="space-y-1">{upcoming.slice(0, 6).map((r) => row(r, true))}</ul>
+        </>
       )}
     </Card>
   );

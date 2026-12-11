@@ -11,3 +11,6 @@ export const uid = () =>
 
 export const pct = (done: number, total: number) =>
   total === 0 ? 0 : Math.round((done / total) * 100);
+
+// One width for header rows, main and footer so every edge lines up
+export const SHELL = "mx-auto w-full max-w-[1288px] px-3 sm:px-6";

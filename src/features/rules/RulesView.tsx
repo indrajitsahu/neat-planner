@@ -6,6 +6,7 @@ import { GripVertical, Plus } from "lucide-react";
 import { usePlanner } from "@/store";
 import type { Rule, RuleCategory } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { ReminderBell } from "@/features/reminders/Reminders";
 import { Card, CardHeader, Collapse, RowMenu, inputCls } from "@/components/ui";
 
 const CATEGORY_COLORS = ["#d66f8c", "#e0a25e", "#5b8fd6", "#6fa86b", "#8367d1", "#4ba3a0", "#9b968f"];
@@ -234,6 +235,7 @@ function RuleRow({ rule, handle }: { rule: Rule; handle?: React.ReactNode }) {
           </>
         )}
       </div>
+      <ReminderBell tab="rules" itemId={rule.id} title={rule.text} />
       <RowMenu
         items={[
           { label: "Edit", onClick: () => setEditing(true) },

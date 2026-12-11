@@ -1,3 +1,4 @@
+import { onDate } from "@/lib/tasks";
 import { pct } from "@/lib/utils";
 import type { ISODate, PlannerData } from "@/lib/types";
 
@@ -28,7 +29,7 @@ export const scheduleFor = (s: Pick<PlannerData, "schedule">, date: ISODate) =>
     .sort((a, b) => a.time.localeCompare(b.time));
 
 export function dayProgress(s: Source, date: ISODate) {
-  const tasks = s.tasks.filter((t) => t.date === date);
+  const tasks = s.tasks.filter((t) => onDate(t, date));
   const workouts = s.workouts.filter((w) => w.date === date);
   const log = s.selfCareLog[date] ?? {};
   const sections = s.selfCareSections.map((sec) => {

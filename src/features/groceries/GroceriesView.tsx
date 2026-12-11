@@ -7,6 +7,7 @@ import { usePlanner } from "@/store";
 import { addDays, fmt, startOfWeek, todayISO, weekDays, weekRangeLabel } from "@/lib/date";
 import type { GroceryItem, ISODate } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { ReminderBell } from "@/features/reminders/Reminders";
 import {
   Card,
   CardHeader,
@@ -247,6 +248,7 @@ function ItemRow({ item, otherLists }: { item: GroceryItem; otherLists: { id: st
           {item.qty && <p className="text-xs text-ink-faint">{item.qty}</p>}
         </div>
       )}
+      <ReminderBell tab="groceries" itemId={item.id} title={`Buy ${item.name}`} />
       <RowMenu
         items={[
           { label: "Edit", onClick: () => setEditing(true) },
@@ -348,7 +350,10 @@ function MealSlot({ date, slot, text }: { date: ISODate; slot: string; text: str
   const setMeal = usePlanner((s) => s.setMeal);
   const [editing, setEditing] = useState(false);
   return (
-    <div className="rounded-xl bg-glass-strong p-2.5">
+    <div
+      className={cn("rounded-xl rounded-l-md p-2.5 tint-pill", !text && "opacity-70")}
+      style={{ ["--tint" as string]: { Breakfast: "var(--sky)", Lunch: "var(--sage)", Dinner: "var(--accent)" }[slot] ?? "var(--pink)" }}
+    >
       <p className="text-[10px] font-medium uppercase tracking-wide text-ink-faint">{slot}</p>
       {editing ? (
         <textarea

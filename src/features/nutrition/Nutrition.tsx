@@ -10,7 +10,7 @@ import { addDays, fmt, nowTime, todayISO } from "@/lib/date";
 import { dayTotals, workoutBurn } from "@/lib/nutrition";
 import type { ISODate, MealType, NutritionEntry } from "@/lib/types";
 import { cn, pct } from "@/lib/utils";
-import { Card, CardHeader, ProgressBar, RowMenu, Segmented, inputCls } from "@/components/ui";
+import { Card, CardHeader, ProgressRing, RowMenu, Segmented, inputCls } from "@/components/ui";
 import { Select } from "@/components/Select";
 
 const MEAL_TYPES: MealType[] = ["Breakfast", "Lunch", "Dinner", "Snack"];
@@ -65,23 +65,45 @@ export function NutritionCard({ date }: { date: ISODate }) {
     <Card>
       <CardHeader title="Nutrition" meta={`${t.calories} kcal`} />
       <div className="space-y-3">
-        <div className="space-y-1.5">
-          <div className="flex items-baseline justify-between text-sm">
-            <span className="text-ink-soft">Calories</span>
-            <span className="text-xs text-ink-soft tabular-nums">
-              {t.calories} / <GoalValue value={calorieGoal} unit="kcal" label="Calorie goal" onSave={(n) => setGoals({ calorieGoal: n })} />
+        <div className="flex items-center gap-4">
+          <ProgressRing
+            value={pct(t.calories, calorieGoal)}
+            size={124}
+            stroke={11}
+            color={t.calories > calorieGoal ? "var(--danger)" : "var(--accent)"}
+          >
+            <span className="flex flex-col items-center leading-tight">
+              <Flame size={15} className="text-accent" />
+              <span className="text-2xl font-semibold tracking-tight">{t.calories}</span>
+              <span className="text-[11px] font-normal text-ink-faint">Consumed</span>
             </span>
+          </ProgressRing>
+          <div className="min-w-0 flex-1 space-y-2.5 text-sm">
+            <div>
+              <p className="text-xs text-ink-faint">Remaining</p>
+              <p className="text-xl font-semibold tabular-nums">{Math.max(0, calorieGoal - t.calories)}</p>
+            </div>
+            <div>
+              <p className="text-xs text-ink-faint">Target</p>
+              <p className="font-semibold tabular-nums">
+                <GoalValue value={calorieGoal} unit="kcal" label="Calorie goal" onSave={(n) => setGoals({ calorieGoal: n })} />
+              </p>
+            </div>
           </div>
-          <ProgressBar value={pct(t.calories, calorieGoal)} color={t.calories > calorieGoal ? "var(--danger)" : "var(--accent)"} />
         </div>
-        <div className="space-y-1.5">
-          <div className="flex items-baseline justify-between text-sm">
-            <span className="text-ink-soft">Protein</span>
-            <span className="text-xs text-ink-soft tabular-nums">
-              {t.protein} / <GoalValue value={proteinGoal} unit="g" label="Protein goal" onSave={(n) => setGoals({ proteinGoal: n })} />
-            </span>
+        <div className="flex items-center gap-3 rounded-2xl px-3 py-2.5 tint-pill [--tint:var(--sage)]">
+          <ProgressRing value={pct(t.protein, proteinGoal)} size={34} stroke={4} color="var(--sage)" />
+          <div className="min-w-0 flex-1">
+            <p className="text-xs text-ink-soft">Protein</p>
+            <p className="text-sm font-semibold tabular-nums">
+              {t.protein}
+              <span className="font-normal text-ink-faint">
+                {" / "}
+                <GoalValue value={proteinGoal} unit="g" label="Protein goal" onSave={(n) => setGoals({ proteinGoal: n })} />
+              </span>
+            </p>
           </div>
-          <ProgressBar value={pct(t.protein, proteinGoal)} color="var(--sage)" />
+          <span className="text-sm font-semibold tabular-nums text-ink-soft">{pct(t.protein, proteinGoal)}%</span>
         </div>
         {burn > 0 && (
           <p className="flex items-center gap-1.5 rounded-xl bg-track/70 px-3 py-2 text-xs text-ink-soft">

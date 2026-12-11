@@ -9,6 +9,10 @@ import { initSync } from "@/lib/sync";
 import { ViewModeBanner } from "./Account";
 import { TopNav } from "./TopNav";
 import { Footer } from "./Footer";
+import { ReminderEngine } from "@/features/reminders/Reminders";
+import { DeleteTaskDialog } from "@/features/work/TaskDetail";
+import { Toaster } from "@/features/notifications/NotificationCenter";
+import { SHELL, cn } from "@/lib/utils";
 
 export function AppShell({ children }: { children: ReactNode }) {
   const hydrated = usePlanner((s) => s.hydrated);
@@ -21,16 +25,21 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (hydrated) return initSync();
   }, [hydrated]);
 
+  const language = usePlanner((s) => s.settings.language);
+
   useEffect(() => {
     if (hydrated) applyPalette(palette, theme);
   }, [theme, palette, hydrated]);
+  useEffect(() => {
+    document.documentElement.lang = language ?? "en";
+  }, [language]);
 
   return (
     <div className="flex min-h-screen flex-col">
       <div className="canvas-blobs" />
       <TopNav />
       <ViewModeBanner />
-      <main className="mx-auto w-full max-w-[1240px] flex-1 px-3 pb-6 pt-5 sm:px-6 lg:pb-8">
+      <main className={cn(SHELL, "flex-1 pb-6 pt-5 lg:pb-8")}>
         {hydrated ? (
           <motion.div
             key={pathname}
@@ -45,6 +54,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         )}
       </main>
       <Footer />
+      {hydrated && <ReminderEngine />}
+      {hydrated && <Toaster />}
+      <DeleteTaskDialog />
     </div>
   );
 }

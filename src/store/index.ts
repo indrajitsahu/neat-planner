@@ -3,8 +3,10 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { createNutritionSeed, createPhase3Seed, createSeed } from "@/lib/seed";
+import { createTravelSeed } from "@/lib/travelSeed";
+import { nextOccurrence } from "@/lib/tasks";
 import { RESTOCK_LIST_ID, phase3Actions, type Phase3Actions } from "./phase3";
-import { todayISO } from "@/lib/date";
+import { addDays, todayISO } from "@/lib/date";
 import { uid } from "@/lib/utils";
 import { DEFAULT_PALETTE } from "@/lib/themes";
 import type {
@@ -16,6 +18,14 @@ import type {
   MoodLog,
   NutritionEntry,
   PlannerData,
+  Reminder,
+  Trip,
+  TripMessage,
+  TravelFriend,
+  DirectMessage,
+  TripPlan,
+  VisionBoard,
+  Settings,
   ScheduleBlock,
   SelfCareSection,
   SelfCareStep,
@@ -28,7 +38,7 @@ import type {
 } from "@/lib/types";
 
 export const STORAGE_KEY = "planner-pebble";
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 7;
 
 interface UIState {
   selectedDate: ISODate;
@@ -88,7 +98,24 @@ interface Actions {
   setTrackerValue: (date: ISODate, id: string, value: number) => void;
   addTracker: (tracker: New<Tracker>) => void;
   removeTracker: (id: string) => void;
-  addReminder: (text: string, date: ISODate) => void;
+  addReminder: (text: string, date: ISODate, triggerAt?: string, sourceTab?: string) => void;
+  updateReminder: (id: string, patch: Partial<Reminder>) => void;
+  // Attach (or with no time, remove) the reminder of an item in any tab
+  setItemReminder: (sourceTab: string, itemId: string, text: string, triggerAt: string | undefined) => void;
+  setSetting: (patch: Partial<Settings>) => void;
+  addBoard: (title: string) => string;
+  updateBoard: (id: string, patch: Partial<VisionBoard>) => void;
+  deleteBoard: (id: string) => void;
+  upsertTrip: (trip: Trip) => void;
+  deleteTrip: (id: string) => void;
+  upsertPlan: (plan: TripPlan) => void;
+  deletePlan: (id: string) => void;
+  addTripMessage: (m: TripMessage) => void;
+  updateTripMessage: (id: string, patch: Partial<TripMessage>) => void;
+  loadSampleTrips: () => void;
+  addFriend: (f: TravelFriend) => void;
+  addDirectMessage: (m: DirectMessage) => void;
+  updateDirectMessage: (id: string, patch: Partial<DirectMessage>) => void;
   toggleReminder: (id: string, date: ISODate) => void;
   removeReminder: (id: string) => void;
   setWater: (date: ISODate, n: number) => void;
@@ -150,7 +177,47 @@ export const usePlanner = create<PlannerStore>()(
         set((s) => ({ tasks: [...s.tasks, { ...task, id: uid(), done: false, createdAt: Date.now() }] })),
       updateTask: (id, patch) => set((s) => ({ tasks: patchById(s.tasks, id, patch) })),
       toggleTask: (id) =>
-        set((s) => ({ tasks: s.tasks.map((t) => (t.id === id ? { ...t, done: !t.done, inProgress: false } : t)) })),
+        set((s) => {
+          const t = s.tasks.find((x) => x.id === id);
+          if (!t) return {};
+          const tasks = s.tasks.map((x) => (x.id === id ? { ...x, done: !x.done, inProgress: false } : x));
+          if (t.done || !t.repeat) return { tasks };
+          // Completing a repeating task hands the repeat on to a fresh copy on its next date
+          const next = nextOccurrence(t.date, t.repeat);
+          if (t.repeatUntil && next > t.repeatUntil) return { tasks };
+          const shift = (Date.parse(next) - Date.parse(t.date)) / 86400000;
+          const newId = uid();
+          const rem = s.reminders.find((r) => r.sourceItemId === id && !r.doneOn && r.triggerAt);
+          const reminders = rem?.triggerAt
+            ? [
+                ...s.reminders,
+                {
+                  ...rem,
+                  id: uid(),
+                  sourceItemId: newId,
+                  notified: false,
+                  triggerAt: `${addDays(rem.triggerAt.slice(0, 10), shift)}${rem.triggerAt.slice(10)}`,
+                  createdOn: addDays(rem.triggerAt.slice(0, 10), shift),
+                },
+              ]
+            : s.reminders;
+          return {
+            reminders,
+            tasks: [
+              ...tasks.map((x) => (x.id === id ? { ...x, repeat: undefined, repeatUntil: undefined } : x)),
+              {
+                ...t,
+                id: newId,
+                date: next,
+                done: false,
+                inProgress: false,
+                myDay: undefined,
+                steps: t.steps?.map((st) => ({ ...st, done: false })),
+                createdAt: Date.now(),
+              },
+            ],
+          };
+        }),
       copyTask: (id, date) =>
         set((s) => {
           const t = s.tasks.find((x) => x.id === id);
@@ -158,7 +225,8 @@ export const usePlanner = create<PlannerStore>()(
         }),
       moveTasks: (ids, date) =>
         set((s) => ({ tasks: s.tasks.map((t) => (ids.includes(t.id) ? { ...t, date } : t)) })),
-      deleteTask: (id) => set((s) => ({ tasks: s.tasks.filter((t) => t.id !== id) })),
+      deleteTask: (id) =>
+        set((s) => ({ tasks: s.tasks.filter((t) => t.id !== id), reminders: s.reminders.filter((r) => r.sourceItemId !== id) })),
 
       addEvent: (e) => set((s) => ({ events: [...s.events, { ...e, id: uid() }] })),
       updateEvent: (id, patch) => set((s) => ({ events: patchById(s.events, id, patch) })),
@@ -246,8 +314,56 @@ export const usePlanner = create<PlannerStore>()(
       addTracker: (tracker) => set((s) => ({ trackers: [...s.trackers, { ...tracker, id: uid() }] })),
       removeTracker: (id) => set((s) => ({ trackers: s.trackers.filter((t) => t.id !== id) })),
 
-      addReminder: (text, date) =>
-        set((s) => ({ reminders: [...s.reminders, { id: uid(), text, createdOn: date }] })),
+      addReminder: (text, date, triggerAt, sourceTab = "today") =>
+        set((s) => ({
+          reminders: [...s.reminders, { id: uid(), text, createdOn: triggerAt ? triggerAt.slice(0, 10) : date, triggerAt, sourceTab }],
+        })),
+      updateReminder: (id, patch) => set((s) => ({ reminders: patchById(s.reminders, id, patch) })),
+      setItemReminder: (sourceTab, itemId, text, triggerAt) =>
+        set((s) => {
+          const rest = s.reminders.filter((r) => !(r.sourceItemId === itemId && !r.doneOn));
+          if (!triggerAt) return { reminders: rest };
+          return {
+            reminders: [...rest, { id: uid(), text, createdOn: triggerAt.slice(0, 10), triggerAt, sourceTab, sourceItemId: itemId }],
+          };
+        }),
+      setSetting: (patch) => set((s) => ({ settings: { ...s.settings, ...patch } })),
+      addBoard: (title) => {
+        const id = uid();
+        set((s) => ({ visionBoards: [...s.visionBoards, { id, title, style: "linen", items: [], updatedAt: Date.now() }] }));
+        return id;
+      },
+      updateBoard: (id, patch) => set((s) => ({ visionBoards: patchById(s.visionBoards, id, { ...patch, updatedAt: Date.now() }) })),
+      deleteBoard: (id) => set((s) => ({ visionBoards: s.visionBoards.filter((b) => b.id !== id) })),
+      upsertTrip: (trip) =>
+        set((s) => ({ trips: s.trips.some((t) => t.id === trip.id) ? s.trips.map((t) => (t.id === trip.id ? trip : t)) : [...s.trips, trip] })),
+      deleteTrip: (id) =>
+        set((s) => ({
+          trips: s.trips.filter((t) => t.id !== id),
+          tripPlans: s.tripPlans.filter((p) => p.tripId !== id),
+          tripMessages: s.tripMessages.filter((m) => m.tripId !== id),
+        })),
+      upsertPlan: (plan) =>
+        set((s) => ({
+          tripPlans: s.tripPlans.some((p) => p.id === plan.id) ? s.tripPlans.map((p) => (p.id === plan.id ? plan : p)) : [...s.tripPlans, plan],
+        })),
+      deletePlan: (id) => set((s) => ({ tripPlans: s.tripPlans.filter((p) => p.id !== id) })),
+      addTripMessage: (m) => set((s) => ({ tripMessages: [...s.tripMessages, m] })),
+      updateTripMessage: (id, patch) => set((s) => ({ tripMessages: patchById(s.tripMessages, id, patch) })),
+      loadSampleTrips: () =>
+        set((s) => {
+          const seed = createTravelSeed(todayISO());
+          const has = new Set(s.trips.map((t) => t.id));
+          return {
+            trips: [...s.trips, ...seed.trips.filter((t) => !has.has(t.id))],
+            tripPlans: [...s.tripPlans, ...seed.tripPlans.filter((p) => !has.has(p.tripId))],
+            tripMessages: [...s.tripMessages, ...seed.tripMessages.filter((m) => !has.has(m.tripId))],
+            ...(s.travelFriends.length ? {} : { travelFriends: seed.travelFriends, directMessages: seed.directMessages }),
+          };
+        }),
+      addFriend: (f) => set((s) => ({ travelFriends: [...s.travelFriends.filter((x) => x.email !== f.email), f] })),
+      addDirectMessage: (m) => set((s) => ({ directMessages: [...s.directMessages, m] })),
+      updateDirectMessage: (id, patch) => set((s) => ({ directMessages: patchById(s.directMessages, id, patch) })),
       toggleReminder: (id, date) =>
         set((s) => ({
           reminders: s.reminders.map((r) => (r.id === id ? { ...r, doneOn: r.doneOn ? undefined : date } : r)),
@@ -324,6 +440,13 @@ export const usePlanner = create<PlannerStore>()(
         if (version < 5) {
           s.nutritionLogs = old.nutritionLogs ?? createNutritionSeed(todayISO());
           s.drafts = old.drafts ?? {};
+        }
+        if (version < 6) s.visionBoards = old.visionBoards ?? [];
+        if (version < 7) {
+          // Existing data starts with no trips; the Travel tab offers the samples
+          s.trips = old.trips ?? [];
+          s.tripPlans = old.tripPlans ?? [];
+          s.tripMessages = old.tripMessages ?? [];
         }
         if (version < 4) {
           // 4 priority levels became 5; "none" maps to the lowest

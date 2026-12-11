@@ -1,4 +1,5 @@
 import { addDays, startOfWeek } from "./date";
+import { createTravelSeed } from "./travelSeed";
 import type { ISODate, MoodLog, NutritionEntry, PlannerData, StepStatus } from "./types";
 
 // Seed is generated relative to the first-run date so the prototype always looks "live".
@@ -74,6 +75,7 @@ export function createSeed(today: ISODate): PlannerData {
       paperTheme: "auto",
       fitnessPlan: ["Strength - upper body", "Run 5k", "Yoga", "Strength - legs", "HIIT", "Long walk", "Rest"],
       calorieGoal: 2000,
+      confirmBeforeDelete: true,
       proteinGoal: 100,
     },
     dayMeta: {
@@ -151,6 +153,8 @@ export function createSeed(today: ISODate): PlannerData {
     ...createPhase3Seed(today),
     nutritionLogs: createNutritionSeed(today),
     drafts: {},
+    visionBoards: [],
+    ...createTravelSeed(today),
   };
 }
 

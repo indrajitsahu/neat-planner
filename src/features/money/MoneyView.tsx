@@ -36,6 +36,7 @@ import {
   inputCls,
 } from "@/components/ui";
 import { ImportExportModal } from "./ImportExport";
+import { ReminderBell } from "@/features/reminders/Reminders";
 
 function useMoney(range: Range) {
   const expenses = usePlanner((s) => s.expenses);
@@ -378,6 +379,7 @@ function BillsCard({ m, money }: { m: M; money: Money }) {
                 </p>
               </div>
               <span className="text-sm font-medium tabular-nums">{money(bill.amount)}</span>
+              <ReminderBell tab="money" itemId={bill.id} title={`Pay ${bill.name}`} />
               <RowMenu
                 items={[
                   {

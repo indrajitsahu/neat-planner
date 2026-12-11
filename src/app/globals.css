@@ -88,6 +88,19 @@
   -webkit-backdrop-filter: blur(28px) saturate(170%);
 }
 
+/* Unfilled progress track: theme-safe diagonal hatching */
+@utility hatched {
+  background:
+    repeating-linear-gradient(-45deg, var(--track) 0 3px, transparent 3px 7px),
+    color-mix(in srgb, var(--track) 55%, transparent);
+}
+
+/* Soft tinted pill with a coloured left edge; set --tint on the element */
+@utility tint-pill {
+  background: color-mix(in srgb, var(--tint, var(--accent)) 12%, transparent);
+  border-left: 3px solid var(--tint, var(--accent));
+}
+
 @utility no-scrollbar {
   scrollbar-width: none;
   &::-webkit-scrollbar {
@@ -173,7 +186,65 @@ input[type="time"] {
   -webkit-appearance: none;
   appearance: none;
 }
+/* Room for "12:30 PM" plus the clock icon so AM/PM is never clipped */
+input[type="time"] {
+  min-width: 8.25rem;
+  padding-right: 0.375rem;
+}
+input[type="time"]::-webkit-calendar-picker-indicator {
+  margin-left: 2px;
+}
 input[type="date"]::-webkit-date-and-time-value,
 input[type="time"]::-webkit-date-and-time-value {
   text-align: left;
+}
+
+/* Today grid: theme-matched drop target (the default is a red box) */
+.react-grid-item.react-grid-placeholder {
+  background: transparent;
+  opacity: 1;
+}
+.react-grid-item.react-grid-placeholder::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 16px 0;
+  border-radius: 24px;
+  border: 2px dashed color-mix(in oklab, var(--accent) 65%, transparent);
+  background: color-mix(in oklab, var(--accent) 10%, transparent);
+  backdrop-filter: blur(6px);
+}
+.react-grid-item.react-draggable-dragging {
+  z-index: 30;
+}
+.react-grid-item.react-draggable-dragging > div > * {
+  box-shadow: 0 24px 48px -12px rgb(0 0 0 / 0.35);
+  transform: rotate(-0.6deg) scale(1.015);
+}
+
+/* Thin theme-aware scrollbars everywhere; the track is transparent and inset so rounded cards keep their corners */
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 8px;
+}
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background: color-mix(in oklab, var(--ink) 22%, transparent);
+  transition: background 0.2s;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in oklab, var(--accent) 70%, transparent);
+}
+/* Firefox; Chromium would ignore the rules above if these were set, so they stay Firefox-only */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklab, var(--ink) 25%, transparent) transparent;
+  }
 }
