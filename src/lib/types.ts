@@ -310,6 +310,9 @@ export interface TripMember {
   name: string;
   email?: string;
   color: string;
+  avatar?: string; // profile photo URL
+  owner?: boolean;
+  you?: boolean; // the signed-in user
 }
 
 export interface Trip {
@@ -325,6 +328,7 @@ export interface Trip {
   members: TripMember[];
   ownerId?: string; // set once shared to the cloud
   ownerName?: string;
+  ownerEmail?: string;
 }
 
 export interface TripPlan {

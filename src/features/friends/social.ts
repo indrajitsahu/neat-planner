@@ -7,7 +7,12 @@ import { displayName, useSync } from "@/lib/sync";
 import { startUsageTracker } from "@/lib/usage";
 
 // Open the invite modal or the sign-in dialog from anywhere
-export const useShellUI = create<{ invite: boolean; signIn: boolean; board: boolean }>(() => ({ invite: false, signIn: false, board: false }));
+export const useShellUI = create<{ invite: boolean; signIn: boolean; board: boolean; chatWith: string | null; chatName?: string }>(() => ({
+  invite: false,
+  signIn: false,
+  board: false,
+  chatWith: null, // a chat another tab asked the Friends tab to open
+}));
 export const openBoard = () => useShellUI.setState({ board: true });
 export const openInvite = () => useShellUI.setState({ invite: true });
 export const openSignIn = () => useShellUI.setState({ signIn: true, invite: false });
@@ -56,7 +61,7 @@ export function UsageTracker() {
 }
 
 export type { Ranked } from "@/lib/usage";
-export type Referral = { referred_name: string; referred_email: string; avatar_url: string | null; joined_at: string };
+export type Referral = { referred_name: string; referred_email: string; avatar_url: string | null; created_at?: string; joined_at?: string; createdAt?: string };
 
 export async function rpc<T>(name: string): Promise<T> {
   const { data, error } = await getSupabase()!.rpc(name);

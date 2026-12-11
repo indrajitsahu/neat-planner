@@ -54,7 +54,7 @@ $$;
 create or replace function public.can_access_trip(t text) returns boolean
 language sql security definer stable set search_path = public as $$
   select public.is_trip_owner(t)
-      or exists (select 1 from travel_members where trip_id = t and email = lower(coalesce(auth.jwt() ->> 'email', '')));
+      or exists (select 1 from travel_members where trip_id = t and lower(trim(email)) = lower(coalesce(auth.jwt() ->> 'email', '')));
 $$;
 
 drop policy if exists "trip read" on public.travel_trips;
@@ -145,16 +145,22 @@ drop policy if exists "dm read" on public.travel_direct_messages;
 drop policy if exists "dm send" on public.travel_direct_messages;
 drop policy if exists "dm update" on public.travel_direct_messages;
 create policy "dm read" on public.travel_direct_messages for select
-  using (sender_id = auth.uid() or recipient_email = lower(coalesce(auth.jwt() ->> 'email', '')));
+  using (sender_id = auth.uid() or lower(trim(recipient_email)) = lower(coalesce(auth.jwt() ->> 'email', '')));
 create policy "dm send" on public.travel_direct_messages for insert
   with check (sender_id = auth.uid() and sender_email = lower(coalesce(auth.jwt() ->> 'email', '')));
 -- either side can accept or reject a proposed activity
 create policy "dm update" on public.travel_direct_messages for update
-  using (sender_id = auth.uid() or recipient_email = lower(coalesce(auth.jwt() ->> 'email', '')));
+  using (sender_id = auth.uid() or lower(trim(recipient_email)) = lower(coalesce(auth.jwt() ->> 'email', '')));
 
 do $$ begin
   alter publication supabase_realtime add table public.travel_direct_messages;
 exception when duplicate_object then null; end $$;
+
+-- Live crew changes: being added to a trip shows it in Travel without a reload
+do $$ begin
+  alter publication supabase_realtime add table public.travel_members;
+exception when duplicate_object then null; end $$;
+
 
 -- ============================================================================
 -- Leaderboard: active time per signed-in user, recorded by a heartbeat
@@ -347,7 +353,7 @@ $$;
 -- ============================================================================
 -- The whole conversation between me and one friend, both directions
 create or replace function public.delete_direct_chat_thread(p_friend_email text)
-returns integer language plpgsql security definer set search_path = public as $
+returns integer language plpgsql security definer set search_path = public as $$
 declare
   uid uuid := auth.uid();
   me_email text := lower(coalesce(auth.jwt() ->> 'email', ''));
@@ -360,11 +366,11 @@ begin
      or (lower(trim(sender_email)) = e and lower(trim(recipient_email)) = me_email);
   get diagnostics n = row_count;
   return n;
-end $;
+end $$;
 
 -- One message I sent or received
 create or replace function public.delete_single_direct_message(p_message_id uuid)
-returns void language plpgsql security definer set search_path = public as $
+returns void language plpgsql security definer set search_path = public as $$
 declare
   uid uuid := auth.uid();
   me_email text := lower(coalesce(auth.jwt() ->> 'email', ''));
@@ -373,11 +379,11 @@ begin
   delete from travel_direct_messages
   where id = p_message_id and (sender_id = uid or lower(trim(recipient_email)) = me_email);
   if not found then raise exception 'Message not found or not yours to delete'; end if;
-end $;
+end $$;
 
 -- A trip's whole group chat; only the trip owner may clear it, since it removes everyone's messages
 create or replace function public.delete_trip_chat_messages(p_trip_id text)
-returns integer language plpgsql security definer set search_path = public as $
+returns integer language plpgsql security definer set search_path = public as $$
 declare
   n integer;
 begin
@@ -388,12 +394,12 @@ begin
   delete from travel_messages where trip_id = p_trip_id;
   get diagnostics n = row_count;
   return n;
-end $;
+end $$;
 
 -- Lifetime time for the signed-in account, its profile code (the referral code) and global rank, in one call
 drop function if exists public.get_my_lifetime_profile();
 create function public.get_my_lifetime_profile()
-returns json language plpgsql security definer set search_path = public as $
+returns json language plpgsql security definer set search_path = public as $$
 declare
   uid uuid := auth.uid();
   total bigint;
@@ -406,8 +412,35 @@ begin
     'global_rank', (select r from (select user_id, row_number() over (order by total_seconds desc, created_at) as r from usage_players) x where x.user_id = auth.uid()),
     'total_users', (select count(*) from usage_players)
   );
-end $;
+end $$;
 
 grant execute on function public.delete_direct_chat_thread(text), public.delete_single_direct_message(uuid), public.delete_trip_chat_messages(text),
   public.get_my_lifetime_profile(), public.record_usage_heartbeat(int, text, text), public.get_my_usage_stats(), public.get_global_leaderboard(),
   public.get_friends_leaderboard(), public.add_friend_safe(text, text), public.get_or_create_my_referral_code(), public.claim_referral(text, text), public.get_my_referrals() to authenticated;
+
+-- ============================================================================
+-- Trip crew profiles
+-- ============================================================================
+-- Everyone on a trip (owner first) with the name and photo from their account; only for people on that trip
+create or replace function public.get_trip_crew(p_trip_id text)
+returns table (email text, display_name text, avatar_url text, is_owner boolean)
+language sql security definer stable set search_path = public as $$
+  with people as (
+    select e, bool_or(o) as o from (
+      select lower(u.email) as e, true as o from travel_trips t join auth.users u on u.id = t.owner_id where t.id = p_trip_id
+      union all
+      select lower(trim(m.email)), false from travel_members m where m.trip_id = p_trip_id
+    ) x group by e
+  )
+  select p.e,
+         coalesce(nullif(s.display_name, ''), u.raw_user_meta_data ->> 'full_name', u.raw_user_meta_data ->> 'name', split_part(p.e, '@', 1)),
+         coalesce(s.avatar_url, u.raw_user_meta_data ->> 'avatar_url'),
+         p.o
+  from people p
+  left join auth.users u on lower(u.email) = p.e
+  left join user_usage_stats s on s.user_id = u.id
+  where public.can_access_trip(p_trip_id)
+  order by p.o desc, 2;
+$$;
+revoke all on function public.get_trip_crew(text) from public, anon;
+grant execute on function public.get_trip_crew(text) to authenticated;

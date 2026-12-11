@@ -6,6 +6,7 @@ import { ImagePlus, Loader2, MapPin, Search } from "lucide-react";
 import { fmt } from "@/lib/date";
 import type { ISODate, TripMember, TripPlan } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { sanitizeUrl } from "@/lib/security";
 import { Field, Modal, PrimaryButton, inputCls } from "@/components/ui";
 import { compressImage } from "@/features/notebook/NoteImages";
 import { useTranslation } from "@/i18n";
@@ -29,6 +30,12 @@ const initials = (name: string) =>
     .join("");
 
 export function Avatar({ m, size = 28, ring = "var(--glass-strong)" }: { m: TripMember; size?: number; ring?: string }) {
+  const src = sanitizeUrl(m.avatar);
+  if (src)
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img src={src} alt="" title={m.name} referrerPolicy="no-referrer" className="shrink-0 rounded-full object-cover" style={{ width: size, height: size, boxShadow: `0 0 0 2px ${ring}` }} />
+    );
   return (
     <span
       title={m.name}

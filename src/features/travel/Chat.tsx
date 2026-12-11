@@ -11,7 +11,7 @@ import { usePlanner } from "@/store";
 import { useSync } from "@/lib/sync";
 import { useTranslation } from "@/i18n";
 import { Cover } from "./Cover";
-import { inboxActions, shareTrip, tripActions, useTravelCloud, type TripBundle } from "./cloud";
+import { inboxActions, shareTrip, tripActions, useTravelCloud, type TripBundle, addToCrew } from "./cloud";
 import { Avatar, CoverPicker } from "./shared";
 import { AttachmentCard } from "@/features/friends/Attachments";
 
@@ -83,8 +83,16 @@ export function CrewChat({
 
   const send = async (body: { text?: string; proposal?: TripProposal }) => {
     try {
-      if (thread.kind === "dm") await inboxActions().send(thread.email, body);
-      else await act.send(body);
+      if (thread.kind === "dm") {
+        await inboxActions().send(thread.email, body);
+        // Messaging someone from this trip's chat puts them on the crew, so the trip shows in their Travel tab
+        const owner = !bundle.cloud || bundle.trip.ownerId === user?.id;
+        if (user && owner && !invited.includes(thread.email)) {
+          const id = await addToCrew(bundle, thread.email, dm?.name);
+          onToast(`${dm?.name ?? thread.email} added to ${bundle.trip.title}`);
+          if (id !== bundle.trip.id) onShared(id);
+        }
+      } else await act.send(body);
     } catch (err) {
       console.error("Send failed", err);
       onToast((err as { message?: string })?.message || "Could not send");

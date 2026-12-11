@@ -12,12 +12,13 @@ import { Select } from "@/components/Select";
 import { displayName, useSync } from "@/lib/sync";
 import { useTranslation } from "@/i18n";
 import { Cover } from "./Cover";
-import { tripActions, useTravelCloud, useTripRealtime, type TripBundle } from "./cloud";
+import { removeFromCrew, tripActions, useTravelCloud, useTripRealtime, type TripBundle } from "./cloud";
+import { CrewStack } from "./CrewStack";
 import { handleTravelPrompt } from "./ai";
 import { searchPlaces, type Place } from "./places";
 import { Schedule } from "./Schedule";
 import { CrewChat } from "./Chat";
-import { AvatarStack, CoverPicker, PlaceField, PlanModal, TripMap, rangeLabel, type PlanDraft } from "./shared";
+import { CoverPicker, PlaceField, PlanModal, TripMap, rangeLabel, type PlanDraft } from "./shared";
 
 const CREW_COLORS = ["#f97316", "#0ea5e9", "#a855f7", "#22c55e", "#ec4899", "#eab308"];
 
@@ -138,13 +139,40 @@ function ActiveTrip({
   const members: TripMember[] = useMemo(() => {
     const list: TripMember[] = [];
     if (bundle.cloud && trip.ownerName) list.push({ name: trip.ownerName, color: CREW_COLORS[0]! });
-    for (const m of trip.members) if (!list.some((x) => x.name === m.name)) list.push(m);
+    // On a shared trip "You" in the saved crew means the owner, who is already listed by name
+    for (const m of trip.members) if (!(bundle.cloud && m.name === "You") && !list.some((x) => x.name === m.name)) list.push(m);
     invited.forEach((email, i) => {
       const name = email.split("@")[0]!;
       if (!list.some((x) => x.email === email || x.name === name)) list.push({ name, email, color: CREW_COLORS[(i + 1) % CREW_COLORS.length]! });
     });
     return list;
   }, [bundle.cloud, trip.ownerName, trip.members, invited]);
+
+  // The hero's crew: owner first (me on my own trips, even solo), then everyone else, one entry per email
+  const user = useSync((s) => s.user);
+  const profiles = useTravelCloud((s) => s.crew[trip.id]);
+  const crew: TripMember[] = useMemo(() => {
+    const myEmail = user?.email?.trim().toLowerCase();
+    const list: TripMember[] = [];
+    const add = (m: Omit<TripMember, "color"> & { color?: string }) => {
+      const email = m.email?.trim().toLowerCase();
+      const key = email || m.name.toLowerCase();
+      if (list.some((x) => (x.email || x.name.toLowerCase()) === key)) return;
+      list.push({ ...m, email, you: !!email && email === myEmail, color: m.color ?? CREW_COLORS[list.length % CREW_COLORS.length]! });
+    };
+    const prefix = (e: string) => e.split("@")[0]!;
+    const mine = !bundle.cloud || trip.ownerId === user?.id;
+    if (mine) add({ name: user ? displayName(user) || "You" : "You", email: myEmail, avatar: user?.user_metadata?.avatar_url as string | undefined, owner: true, color: CREW_COLORS[0] });
+    else {
+      const o = profiles?.find((p) => p.is_owner);
+      add({ name: o?.display_name || trip.ownerName || "Owner", email: o?.email ?? trip.ownerEmail, avatar: o?.avatar_url ?? undefined, owner: true, color: CREW_COLORS[0] });
+    }
+    for (const p of profiles ?? []) if (!p.is_owner) add({ name: p.display_name || prefix(p.email), email: p.email, avatar: p.avatar_url ?? undefined });
+    for (const m of trip.members) if (m.name !== "You") add(m);
+    for (const e of invited) add({ name: prefix(e), email: e });
+    return list;
+  }, [bundle.cloud, trip.ownerId, trip.ownerName, trip.ownerEmail, trip.members, invited, profiles, user]);
+  const isOwner = !bundle.cloud || trip.ownerId === user?.id;
 
   const today = todayISO();
   const anchor = trip.start > today ? trip.start : trip.end < today ? trip.start : today;
@@ -154,7 +182,7 @@ function ActiveTrip({
       {/* Two outer panels; inner rows are 380px and 520px on desktop so both panels end flush */}
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-3 rounded-3xl border border-line bg-glass p-3">
-          <Hero bundle={bundle} bundles={bundles} members={members} onSelect={onSelect} onNewTrip={onNewTrip} onEditTrip={onEditTrip} onExpand={() => setMapOpen(true)} />
+          <Hero bundle={bundle} bundles={bundles} crew={crew} isOwner={isOwner} onSelect={onSelect} onNewTrip={onNewTrip} onEditTrip={onEditTrip} onExpand={() => setMapOpen(true)} />
           <Schedule
             plans={plans}
             members={members}
@@ -208,7 +236,8 @@ function ActiveTrip({
 function Hero({
   bundle,
   bundles,
-  members,
+  crew,
+  isOwner,
   onSelect,
   onNewTrip,
   onEditTrip,
@@ -216,7 +245,8 @@ function Hero({
 }: {
   bundle: TripBundle;
   bundles: TripBundle[];
-  members: TripMember[];
+  crew: TripMember[];
+  isOwner: boolean;
   onSelect: (id: string) => void;
   onNewTrip: () => void;
   onEditTrip: () => void;
@@ -252,9 +282,7 @@ function Hero({
           </button>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
-          <span className="rounded-full bg-white/85 py-1 pl-1 pr-2 text-[#1f1d1b] shadow-md backdrop-blur">
-            <AvatarStack members={members} size={26} ring="#fff" />
-          </span>
+          <CrewStack crew={crew} canRemove={isOwner} onRemove={(email) => removeFromCrew(bundle, email)} />
           <button type="button" onClick={onEditTrip} aria-label={t("Edit trip")} title={t("Edit trip")} className="grid size-9 place-items-center rounded-full bg-white/85 text-[#1f1d1b] shadow-md backdrop-blur hover:bg-white">
             <Pencil size={14} />
           </button>
@@ -274,7 +302,10 @@ function Hero({
         key={trip.id}
         className="absolute inset-x-3 bottom-3 rounded-[22px] bg-white/90 p-4 text-[#1f1d1b] shadow-2xl backdrop-blur-xl sm:inset-x-auto sm:left-5 sm:bottom-5 sm:w-[330px]"
       >
-        <h1 className="text-xl font-semibold leading-tight tracking-tight sm:text-2xl">{trip.title}</h1>
+        <h1 className="flex items-center gap-2 text-xl font-semibold leading-tight tracking-tight sm:text-2xl">
+          <span className="min-w-0 truncate">{trip.title}</span>
+          {!isOwner && <span className="shrink-0 rounded-full bg-sky/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#0369a1]">Shared</span>}
+        </h1>
         <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#6b6560]">
           <span className="flex items-center gap-1">
             <CalendarDays size={12} /> {rangeLabel(trip.start, trip.end)}

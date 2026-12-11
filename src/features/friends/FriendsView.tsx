@@ -55,6 +55,16 @@ export function FriendsView() {
   const person = people.find((p) => p.email === active);
   const unread = (email: string) => dms.filter((m) => m.friendEmail === email && !m.fromMe && !read.includes(`dm:${m.id}`)).length;
 
+  // Another tab (the trip crew list) asked to open a chat: make sure the person is a contact, then open it
+  const chatWith = useShellUI((s) => s.chatWith);
+  useEffect(() => {
+    if (!chatWith) return;
+    const name = useShellUI.getState().chatName;
+    useShellUI.setState({ chatWith: null, chatName: undefined });
+    if (!people.some((p) => p.email === chatWith)) inboxActions().addFriend({ email: chatWith, nickname: name }).catch(() => undefined);
+    setActive(chatWith);
+  }, [chatWith]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const boardAsked = useShellUI((s) => s.board);
   useEffect(() => {
     if (!boardAsked) return;

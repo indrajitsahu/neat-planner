@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { Check, Copy, Gift, LogIn, Mail, MessageCircle, UsersRound } from "lucide-react";
 import { useSync } from "@/lib/sync";
-import { fmt, toISO } from "@/lib/date";
 import { Modal } from "@/components/ui";
 import { useTranslation } from "@/i18n";
 import { sanitizeUrl } from "@/lib/security";
@@ -117,7 +116,7 @@ function InviteBody() {
           )}
           {!list && !error && <li className="py-8 text-center text-sm text-ink-faint">{t("Loading...")}</li>}
           {list?.map((r, i) => (
-            <li key={r.referred_email + r.joined_at} className="flex items-center gap-3 rounded-xl px-2.5 py-2 hover:bg-track/60">
+            <li key={r.referred_email} className="flex items-center gap-3 rounded-xl px-2.5 py-2 hover:bg-track/60">
               {r.avatar_url ? (
                 <img src={sanitizeUrl(r.avatar_url) || undefined} alt="" referrerPolicy="no-referrer" className="size-9 shrink-0 rounded-full object-cover" />
               ) : (
@@ -127,11 +126,19 @@ function InviteBody() {
                 <span className="block truncate text-[13px] font-semibold">{r.referred_name}</span>
                 <span className="block truncate text-[11px] text-ink-faint">{r.referred_email}</span>
               </span>
-              <span className="shrink-0 text-[11px] text-ink-faint">{fmt(toISO(new Date(r.joined_at)), { day: "numeric", month: "short", year: "numeric" })}</span>
+              <span className="shrink-0 text-[11px] text-ink-faint">{joinedLabel(r.created_at ?? r.joined_at ?? r.createdAt)}</span>
             </li>
           ))}
         </ul>
       </div>
     </div>
   );
+}
+
+// "Joined today" or e.g. "Dec 12, 2026"; anything unparseable reads "Recently", never "Invalid Date"
+function joinedLabel(value?: string) {
+  const d = value ? new Date(value) : null;
+  if (!d || Number.isNaN(d.getTime())) return "Recently";
+  if (d.toDateString() === new Date().toDateString()) return "Joined today";
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }

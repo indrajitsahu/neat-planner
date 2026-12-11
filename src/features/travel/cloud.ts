@@ -24,9 +24,15 @@ type CloudState = {
   messages: Record<string, TripMessage[]>;
   friends: TravelFriend[];
   dms: DirectMessage[];
+  crew: Record<string, CrewProfile[]>; // trip id -> owner and members with their profile names and photos
 };
 
-export const useTravelCloud = create<CloudState>(() => ({ trips: [], members: {}, messages: {}, friends: [], dms: [] }));
+export type CrewProfile = { email: string; display_name: string | null; avatar_url: string | null; is_owner: boolean };
+
+export const useTravelCloud = create<CloudState>(() => ({ trips: [], members: {}, messages: {}, friends: [], dms: [], crew: {} }));
+
+// Optimistic messages carry a temporary id until the saved row replaces them
+const tempId = () => `tmp-${uid()}`;
 
 const sb = () => (useSync.getState().user ? getSupabase() : null);
 const me = () => useSync.getState().user;
@@ -63,19 +69,27 @@ const toMessage = (r: MessageRow): TripMessage => ({
   at: new Date(r.created_at).getTime(),
 });
 
+// No owner filter: row-level security (can_access_trip) returns trips I own and trips I was added to
 export async function loadSharedTrips() {
   const client = sb();
   if (!client) return useTravelCloud.setState({ trips: [], members: {} });
-  const [{ data: rows }, { data: members }] = await Promise.all([
-    client.from("travel_trips").select("id, owner_id, data"),
-    client.from("travel_members").select("trip_id, email"),
-  ]);
+  const [trips, members] = await Promise.all([client.from("travel_trips").select("id, owner_id, data"), client.from("travel_members").select("trip_id, email")]);
+  if (trips.error || members.error) return console.error("Loading shared trips failed", trips.error ?? members.error);
   const byTrip: Record<string, string[]> = {};
-  for (const m of (members ?? []) as { trip_id: string; email: string }[]) (byTrip[m.trip_id] ??= []).push(m.email);
+  for (const m of members.data as { trip_id: string; email: string }[]) (byTrip[m.trip_id] ??= []).push(m.email.trim().toLowerCase());
   useTravelCloud.setState({
-    trips: ((rows ?? []) as TripRow[]).map((r) => ({ trip: { ...r.data.trip, id: r.id, ownerId: r.owner_id }, plans: r.data.plans ?? [] })),
+    trips: (trips.data as TripRow[]).map((r) => ({ trip: { ...r.data.trip, id: r.id, ownerId: r.owner_id }, plans: r.data.plans ?? [] })),
     members: byTrip,
   });
+}
+
+// Names and photos of everyone on a shared trip; without the SQL function the crew falls back to emails
+export async function loadCrew(tripId: string) {
+  const client = sb();
+  if (!client) return;
+  const { data, error } = await client.rpc("get_trip_crew", { p_trip_id: tripId });
+  if (error) return console.warn("get_trip_crew failed", error.message);
+  useTravelCloud.setState((s) => ({ crew: { ...s.crew, [tripId]: (data ?? []) as CrewProfile[] } }));
 }
 
 async function saveShared(trip: Trip, plans: TripPlan[]) {
@@ -99,16 +113,20 @@ export function tripActions(b: TripBundle) {
       if (!b.cloud) return local.addTripMessage({ id: uid(), tripId: b.trip.id, authorId: "me", authorName: "You", at: Date.now(), ...body });
       const user = me();
       if (!user) return;
+      const temp = tempId();
+      const authorName = displayName(user) || "Traveller";
+      addMessage({ id: temp, tripId: b.trip.id, authorId: user.id, authorName, at: Date.now(), ...body });
       const { data, error } = await sb()!
         .from("travel_messages")
-        .insert({ trip_id: b.trip.id, author_id: user.id, author_name: displayName(user) || "Traveller", body: writeBody(body) })
-        .select()
+        .insert({ trip_id: b.trip.id, author_id: user.id, author_name: authorName, body: writeBody(body) })
+        .select("*")
         .single();
       if (error) {
         console.error("Sending trip message failed", error);
+        dropMessage(b.trip.id, temp);
         throw new Error(error.message);
       }
-      addMessage(toMessage(data as MessageRow));
+      reconcileMessage(temp, toMessage(data as MessageRow));
     },
     // Permanently removes every message in this trip's group chat
     deleteChat: async () => {
@@ -137,6 +155,19 @@ function addMessage(m: TripMessage) {
   });
 }
 
+function dropMessage(tripId: string, id: string) {
+  useTravelCloud.setState((s) => ({ messages: { ...s.messages, [tripId]: (s.messages[tripId] ?? []).filter((x) => x.id !== id) } }));
+}
+
+// The saved row takes the optimistic one's place; if live delivery already added it, the temp copy just goes
+function reconcileMessage(temp: string, real: TripMessage) {
+  useTravelCloud.setState((s) => {
+    const list = s.messages[real.tripId] ?? [];
+    const next = list.some((x) => x.id === real.id) ? list.filter((x) => x.id !== temp) : list.map((x) => (x.id === temp ? real : x));
+    return { messages: { ...s.messages, [real.tripId]: next.some((x) => x.id === real.id) ? next : [...next, real] } };
+  });
+}
+
 // Moves a private trip to the cloud (first share) and invites one email
 export async function shareTrip(b: TripBundle, email: string) {
   const client = sb();
@@ -146,16 +177,46 @@ export async function shareTrip(b: TripBundle, email: string) {
   if (!b.cloud) {
     // Fresh id so sample or copied trips never collide with someone else's row
     id = uid();
-    const trip = { ...b.trip, id, ownerId: user.id, ownerName: displayName(user) || "Owner" };
+    const trip = { ...b.trip, id, ownerId: user.id, ownerName: displayName(user) || "Owner", ownerEmail: user.email?.trim().toLowerCase() };
     const plans = b.plans.map((p) => ({ ...p, tripId: id }));
     const { error } = await client.from("travel_trips").insert({ id, owner_id: user.id, data: { trip, plans } });
     if (error) throw error;
     usePlanner.getState().deleteTrip(b.trip.id);
   }
-  const { error } = await client.from("travel_members").insert({ trip_id: id, email: sanitizeText(email, LIMITS.email).trim().toLowerCase() });
-  if (error && error.code !== "23505") throw error; // already invited is fine
+  // Crew added by email while the trip was private become members too
+  const emails = new Set([email, ...b.trip.members.map((m) => m.email ?? "")].map((e) => sanitizeText(e, LIMITS.email).trim().toLowerCase()).filter((e) => e && e !== user.email?.toLowerCase()));
+  for (const e of emails) {
+    const { error } = await client.from("travel_members").insert({ trip_id: id, email: e });
+    if (error && error.code !== "23505") throw new Error(error.message); // already a member is fine
+  }
   await loadSharedTrips();
+  loadCrew(id);
   return id;
+}
+
+// Adds someone to the trip crew by email. Signed in, that makes them a member of the shared trip
+// (it appears in their Travel tab) and a friend (the chat lands in their Friends inbox).
+export async function addToCrew(b: TripBundle, raw: string, name?: string) {
+  const email = sanitizeText(raw, LIMITS.email).trim().toLowerCase();
+  if (!me()) {
+    if (!b.trip.members.some((m) => m.email?.toLowerCase() === email))
+      usePlanner.getState().upsertTrip({ ...b.trip, members: [...b.trip.members, { name: name || email.split("@")[0]!, email, color: "#0ea5e9" }] });
+    return b.trip.id;
+  }
+  const id = await shareTrip(b, email);
+  if (!useTravelCloud.getState().friends.some((f) => f.email === email)) inboxActions().addFriend({ email, nickname: name }).catch(() => undefined);
+  return id;
+}
+
+export async function removeFromCrew(b: TripBundle, raw: string) {
+  const email = raw.trim().toLowerCase();
+  const members = b.trip.members.filter((m) => m.email?.toLowerCase() !== email);
+  if (!b.cloud) return usePlanner.getState().upsertTrip({ ...b.trip, members });
+  const { error } = await sb()!.from("travel_members").delete().eq("trip_id", b.trip.id).eq("email", email);
+  if (error) throw new Error(error.message);
+  if (members.length !== b.trip.members.length) await saveShared({ ...b.trip, members }, b.plans);
+  await loadSharedTrips();
+  loadCrew(b.trip.id);
 }
 
 // Live chat and plan edits for the open shared trip
@@ -164,6 +225,7 @@ export function useTripRealtime(tripId: string | undefined, cloud: boolean) {
     const client = sb();
     if (!client || !tripId || !cloud) return;
     let alive = true;
+    loadCrew(tripId);
     client
       .from("travel_messages")
       .select("*")
@@ -210,11 +272,18 @@ type DmRow = {
 
 const toDm = (r: DmRow): DirectMessage => {
   const fromMe = r.sender_id === me()?.id;
-  return { id: r.id, friendEmail: fromMe ? r.recipient_email : r.sender_email, fromMe, authorName: r.sender_name, ...readBody(r.body), attachment: r.attachment ?? undefined, at: new Date(r.created_at).getTime() };
+  return { id: r.id, friendEmail: (fromMe ? r.recipient_email : r.sender_email).trim().toLowerCase(), fromMe, authorName: r.sender_name, ...readBody(r.body), attachment: r.attachment ?? undefined, at: new Date(r.created_at).getTime() };
 };
 
 function addDm(m: DirectMessage) {
   useTravelCloud.setState((s) => (s.dms.some((x) => x.id === m.id) ? s : { dms: [...s.dms, m] }));
+}
+
+function reconcileDm(temp: string, real: DirectMessage) {
+  useTravelCloud.setState((s) => {
+    const next = s.dms.some((x) => x.id === real.id) ? s.dms.filter((x) => x.id !== temp) : s.dms.map((x) => (x.id === temp ? real : x));
+    return { dms: next.some((x) => x.id === real.id) ? next : [...next, real] };
+  });
 }
 
 // A travel_friends row. Older databases use owner_id/email/nickname, newer ones user_id/friend_email/friend_name.
@@ -252,6 +321,7 @@ export async function loadInbox() {
   const client = sb();
   const user = me();
   if (!client || !user) return;
+  const started = Date.now();
   const [friends, dms] = await Promise.all([
     client.from("travel_friends").select("*"),
     client.from("travel_direct_messages").select("*").order("created_at"),
@@ -260,7 +330,12 @@ export async function loadInbox() {
   if (friends.error) console.error("Loading friends failed", friends.error);
   else useTravelCloud.setState({ friends: mergeFriends((friends.data as FriendRow[]).map((r) => toFriend(r, user.id))) });
   if (dms.error) console.error("Loading messages failed", dms.error);
-  else useTravelCloud.setState({ dms: (dms.data as DmRow[]).map(toDm) });
+  else {
+    const fetched = (dms.data as DmRow[]).map(toDm);
+    const ids = new Set(fetched.map((m) => m.id));
+    // Keep messages sent or received while this request was in flight, so a reload never drops them
+    useTravelCloud.setState((s) => ({ dms: [...fetched, ...s.dms.filter((m) => !ids.has(m.id) && (m.id.startsWith("tmp-") || m.at >= started - 5000))] }));
+  }
 }
 
 export function inboxActions() {
@@ -287,16 +362,20 @@ export function inboxActions() {
       const body = clean(raw);
       const email = to.trim().toLowerCase();
       if (!user) return local.addDirectMessage({ id: uid(), friendEmail: email, fromMe: true, authorName: "You", at: Date.now(), ...body, attachment });
+      const temp = tempId();
+      const senderName = displayName(user) || "Traveler";
+      addDm({ id: temp, friendEmail: email, fromMe: true, authorName: senderName, at: Date.now(), ...body, attachment });
       const { data, error } = await sb()!
         .from("travel_direct_messages")
-        .insert({ sender_id: user.id, sender_email: (user.email ?? "").trim().toLowerCase(), sender_name: displayName(user) || "Traveler", recipient_email: email, body: writeBody(body), attachment: attachment ?? null })
-        .select()
+        .insert({ sender_id: user.id, sender_email: (user.email ?? "").trim().toLowerCase(), sender_name: senderName, recipient_email: email, body: writeBody(body), attachment: attachment ?? null })
+        .select("*")
         .single();
       if (error) {
         console.error("Sending message failed", error);
+        useTravelCloud.setState((s) => ({ dms: s.dms.filter((m) => m.id !== temp) }));
         throw new Error(error.message);
       }
-      addDm(toDm(data as DmRow));
+      reconcileDm(temp, toDm(data as DmRow));
     },
     // Permanently removes the whole conversation with this friend (both sides)
     deleteThread: async (to: string) => {
@@ -339,7 +418,13 @@ export function useInboxRealtime(userId: string | undefined) {
         const m = toDm(p.new as DmRow);
         useTravelCloud.setState((s) => ({ dms: s.dms.map((x) => (x.id === m.id ? m : x)) }));
       })
-      .subscribe();
+      // Being added to (or removed from) a trip crew shows up without a reload
+      .on("postgres_changes", { event: "*", schema: "public", table: "travel_members" }, () => loadSharedTrips())
+      .subscribe((status) => {
+        // Catch up on anything sent before the channel was ready
+        if (status === "SUBSCRIBED") loadInbox();
+        else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") console.warn("Live messages unavailable:", status);
+      });
     return () => {
       client.removeChannel(channel);
     };
