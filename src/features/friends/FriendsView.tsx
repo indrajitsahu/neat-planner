@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, BellRing, CalendarPlus, ImagePlus, Mail, MessageCircle, Plus, Search, Send } from "lucide-react";
+import { ArrowLeft, BellRing, CalendarPlus, Gift, ImagePlus, Mail, MessageCircle, Plus, Search, Send, Trophy } from "lucide-react";
 import { usePlanner } from "@/store";
 import type { DmAttachment, TripMember } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -12,6 +12,11 @@ import { AddFriendForm, Bubble, ComposerButton, clock, dmPreview, friendMember, 
 import { Avatar } from "@/features/travel/shared";
 import { markRead, useNotifState } from "@/features/notifications/notify";
 import { EventShare, ReminderShare, compressPhoto } from "./Attachments";
+import { Leaderboard } from "./Leaderboard";
+import { openInvite, useShellUI } from "./social";
+
+// Sentinel for the right panel; emails always contain @ so they never collide
+const BOARD = "leaderboard";
 
 type Person = TripMember & { email: string; trip?: string };
 
@@ -47,26 +52,52 @@ export function FriendsView() {
   const person = people.find((p) => p.email === active);
   const unread = (email: string) => dms.filter((m) => m.friendEmail === email && !m.fromMe && !read.includes(`dm:${m.id}`)).length;
 
-  // Desktop always shows a thread; phones start on the list
+  const boardAsked = useShellUI((s) => s.board);
   useEffect(() => {
+    if (!boardAsked) return;
+    useShellUI.setState({ board: false });
+    setActive(BOARD);
+  }, [boardAsked]);
+
+  // ?view=leaderboard opens the board; otherwise desktop shows a thread and phones start on the list
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("view") === BOARD) {
+      url.searchParams.delete("view");
+      window.history.replaceState(null, "", url);
+      return setActive(BOARD);
+    }
     if (!active && people[0] && window.matchMedia("(min-width: 1024px)").matches) setActive(people[0].email);
   }, [active, people]);
 
   return (
-    <div className="grid gap-4 lg:h-[calc(100vh-170px)] lg:min-h-[560px] lg:grid-cols-[minmax(0,3fr)_minmax(0,7fr)]">
+    <div className="space-y-4">
+    <div className="grid gap-4 lg:h-[calc(100vh-250px)] lg:min-h-[520px] lg:grid-cols-[minmax(0,3fr)_minmax(0,7fr)]">
       <Card className={cn("flex min-h-0 flex-col p-3 sm:p-3", active && "hidden lg:flex")}>
-        <div className="flex items-center justify-between gap-2 px-1 pb-3">
-          <h1 className="text-lg font-semibold tracking-tight">
-            {t("Friends")} <span className="text-sm font-medium text-ink-faint">{people.length}</span>
-          </h1>
-          <button type="button" onClick={() => setAdding(true)} className="flex h-9 items-center gap-1.5 rounded-full bg-accent px-3.5 text-[13px] font-semibold text-white hover:brightness-105">
+        <div className="flex items-center gap-3 px-1 pb-3">
+          <h1 className="text-lg font-semibold tracking-tight">{t("Friends")}</h1>
+          <span className="rounded-full bg-track px-2.5 py-0.5 text-xs font-semibold text-ink-soft">{people.length}</span>
+          <button
+            type="button"
+            onClick={() => setActive(BOARD)}
+            aria-pressed={active === BOARD}
+            className={cn(
+              "ml-auto flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold transition",
+              active === BOARD ? "bg-inverse text-on-inverse" : "bg-[#f59e0b]/15 text-[#b45309] hover:bg-[#f59e0b]/25 dark:text-[#fbbf24]",
+            )}
+          >
+            <Trophy size={15} /> {t("Leaderboard")}
+          </button>
+        </div>
+        <div className="mb-2 flex gap-2">
+          <label className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-xl border border-line bg-track px-3">
+            <Search size={15} className="shrink-0 text-ink-faint" />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("Search friends")} aria-label="Search friends" className="min-w-0 flex-1 bg-transparent text-sm outline-none" />
+          </label>
+          <button type="button" onClick={() => setAdding(true)} className="flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-accent px-3.5 text-[13px] font-semibold text-white hover:brightness-105">
             <Plus size={15} /> {t("Add friend")}
           </button>
         </div>
-        <label className="mb-2 flex h-10 items-center gap-2 rounded-xl border border-line bg-track px-3">
-          <Search size={15} className="text-ink-faint" />
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("Search friends")} aria-label="Search friends" className="min-w-0 flex-1 bg-transparent text-sm outline-none" />
-        </label>
         <ul className="-mx-1 min-h-0 flex-1 space-y-0.5 overflow-y-auto px-1">
           {shown.length === 0 && <li className="py-10 text-center text-sm text-ink-faint">{people.length ? t("No matches") : t("Add a friend to start chatting")}</li>}
           {shown.map((p) => {
@@ -99,7 +130,9 @@ export function FriendsView() {
       </Card>
 
       <Card className={cn("flex h-[calc(100dvh-170px)] min-h-[480px] flex-col p-3 sm:p-3 lg:h-auto lg:min-h-0", !active && "hidden lg:flex")}>
-        {person ? (
+        {active === BOARD ? (
+          <Leaderboard onBack={() => setActive(null)} />
+        ) : person ? (
           <Thread key={person.email} person={person} onBack={() => setActive(null)} />
         ) : (
           <div className="m-auto flex flex-col items-center gap-3 text-center text-sm text-ink-faint">
@@ -121,6 +154,20 @@ export function FriendsView() {
           }}
         />
       </Modal>
+    </div>
+
+      {/* Invite banner spans the full planner width under both panels */}
+      <div className="glass flex flex-col items-center gap-3 rounded-[28px] px-4 py-3 text-center sm:flex-row sm:rounded-full sm:py-2.5 sm:pl-3 sm:text-left">
+        <span className="hidden size-10 shrink-0 place-items-center rounded-full bg-accent/15 text-accent sm:grid">
+          <Gift size={18} />
+        </span>
+        <p className="min-w-0 flex-1 text-sm text-ink-soft">
+          <b className="text-ink">{t("Invite friends to Neat Planner")}</b> - {t("track trips, chat and climb the Friends Leaderboard together")}
+        </p>
+        <button type="button" onClick={openInvite} className="flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-accent px-5 text-sm font-semibold text-white shadow-sm hover:brightness-105">
+          <Gift size={15} /> {t("Invite Friends")}
+        </button>
+      </div>
     </div>
   );
 }
@@ -192,7 +239,7 @@ function Thread({ person, onBack }: { person: Person; onBack: () => void }) {
             <ImagePlus size={16} />
             <input
               type="file"
-              accept="image/*"
+              accept="image/png,image/jpeg,image/webp,image/gif"
               aria-label="Send a photo"
               className="sr-only"
               onChange={async (e) => {

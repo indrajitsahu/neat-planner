@@ -6,6 +6,8 @@ import { STORAGE_KEY, usePlanner } from "@/store";
 import { getSupabase } from "./supabase/client";
 import { createSeed } from "./seed";
 import { todayISO } from "./date";
+import { isTabLocked } from "./tabLock";
+import { flushUsageNow } from "./usage";
 
 // localStorage is always the live cache. When signed in, the cache is mirrored to
 // public.planner_state (one row per user). Guest data is never uploaded to an account.
@@ -14,6 +16,7 @@ const LOCAL_AT_KEY = "neat-local-at"; // ms of the last local change
 const PREVIEW_KEY = "neat-preview"; // set while the cache holds demo/blank preview data, not the user's own
 const TABLE = "planner_state";
 const DEBOUNCE = 1500;
+const MAX_PAYLOAD = 4 * 1024 * 1024;
 
 export type SyncStatus = "local" | "syncing" | "synced" | "offline";
 // "demo" and "blank" are temporary previews: cloud writes stay paused until back on "mine"
@@ -29,13 +32,15 @@ export const useSync = create<{ user: User | null; status: SyncStatus; enabled: 
 let applyingRemote = false;
 let activeUserId: string | null = null;
 let loaded = false; // this user's own data is in the store, so it is safe to upload
+let hydratedForUserId: string | null = null; // whose cloud data the store was loaded from
 let timer: number | undefined;
 let pending = false;
 let realSnapshot: string | null = null; // the user's data, kept while previewing
 
 const readCache = () => localStorage.getItem(STORAGE_KEY);
 const localAt = () => Number(localStorage.getItem(LOCAL_AT_KEY) || 0);
-const canWrite = () => Boolean(activeUserId && loaded && useSync.getState().viewMode === "mine");
+const canWrite = () =>
+  Boolean(activeUserId && loaded && hydratedForUserId === activeUserId && useSync.getState().viewMode === "mine" && !isTabLocked());
 
 // Change the store without it counting as a local edit
 async function quietly(fn: () => void | Promise<unknown>) {
@@ -73,10 +78,19 @@ async function upload() {
     pending = true;
     return useSync.setState({ status: "offline" });
   }
+  const raw = readCache() ?? "{}";
+  // The session must still belong to the user this data was loaded for, or the write is dropped
+  const { data: session } = await sb.auth.getSession();
+  if (session.session?.user.id !== hydratedForUserId || activeUserId !== userId) return;
+  if (raw.length > MAX_PAYLOAD) {
+    pending = true;
+    console.warn("Planner data is over 4 MB and was not synced. Remove some images or attachments.");
+    return useSync.setState({ status: "offline" });
+  }
   useSync.setState({ status: "syncing" });
   const { error } = await sb.from(TABLE).upsert({
     user_id: userId,
-    data: JSON.parse(readCache() ?? "{}"),
+    data: JSON.parse(raw),
     updated_at: new Date(localAt() || Date.now()).toISOString(),
   });
   if (activeUserId !== userId) return;
@@ -89,8 +103,12 @@ const fetchRow = (userId: string) => getSupabase()!.from(TABLE).select("data, up
 async function signedIn(user: User) {
   useSync.setState({ user });
   if (activeUserId === user.id) return;
+  // A different account: nothing queued for the previous one may be written
+  window.clearTimeout(timer);
+  pending = false;
   activeUserId = user.id;
   loaded = false;
+  hydratedForUserId = null;
   useSync.setState({ status: "syncing", viewMode: "mine" });
   await loadUser(user.id);
 }
@@ -108,6 +126,7 @@ async function loadUser(userId: string) {
     }
     localStorage.setItem(OWNER_KEY, userId);
     loaded = true;
+    hydratedForUserId = userId;
     if (row) {
       await applySnapshot(JSON.stringify(row.data));
       localStorage.setItem(LOCAL_AT_KEY, String(Date.parse(row.updated_at)));
@@ -124,6 +143,7 @@ async function loadUser(userId: string) {
     if (error) return useSync.setState({ status: "offline" });
     localStorage.removeItem(PREVIEW_KEY);
     loaded = true;
+    hydratedForUserId = userId;
     if (row) {
       await applySnapshot(JSON.stringify(row.data));
       localStorage.setItem(LOCAL_AT_KEY, String(Date.parse(row.updated_at)));
@@ -133,6 +153,7 @@ async function loadUser(userId: string) {
 
   // The cache is already this user's: the newer side wins
   loaded = true;
+    hydratedForUserId = userId;
   if (error) {
     pending = true;
     return useSync.setState({ status: "offline" });
@@ -151,6 +172,7 @@ function signedOut() {
   window.clearTimeout(timer);
   activeUserId = null;
   loaded = false;
+  hydratedForUserId = null;
   pending = false;
   realSnapshot = null;
   useSync.setState({ user: null, status: "local", viewMode: "mine" });
@@ -204,8 +226,19 @@ export function initSync() {
   };
 }
 
+// Saves queued edits now (tab handover)
+export function flushPendingSync() {
+  if (pending) upload();
+}
+// Drops queued edits without saving (another tab switched account)
+export function cancelPendingSync() {
+  window.clearTimeout(timer);
+  pending = false;
+}
+
 export async function signOut() {
-  // Save the last edits first so nothing typed just before logging out is lost
+  // Bank the session time and the last edits before the auth token is cleared
+  await flushUsageNow();
   if (pending) await upload();
   window.clearTimeout(timer);
   await getSupabase()?.auth.signOut();

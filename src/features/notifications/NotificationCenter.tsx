@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { Bell, BellRing, CalendarClock, Check, CheckCheck, Clock, MessageCircle, Plane, Receipt, Trash2, X, type LucideIcon } from "lucide-react";
+import { Bell, BellRing, CalendarClock, Check, CheckCheck, ChevronLeft, ChevronRight, Clock, MessageCircle, Plane, Receipt, Trash2, X, type LucideIcon } from "lucide-react";
 import { Popover } from "@/components/Select";
 import { relativeTime } from "@/lib/tasks";
 import { useSync } from "@/lib/sync";
@@ -34,6 +34,10 @@ export function NotificationBell() {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>("All");
   const { visible, unread, state } = useNotifications();
+  // Saved data only exists in the browser, so the count waits for mount to match the server HTML
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const count = mounted ? unread.length : 0;
   const shown = visible.filter((n) => (filter === "All" ? true : filter === "Unread" ? !state.read.includes(n.id) : n.cat === filter.toLowerCase()));
 
   const go = (n: Notif) => {
@@ -48,12 +52,12 @@ export function NotificationBell() {
         ref={ref}
         type="button"
         onClick={() => setOpen((o) => !o)}
-        aria-label={unread.length ? `Notifications, ${unread.length} unread` : "Notifications"}
+        aria-label={count ? `Notifications, ${count} unread` : "Notifications"}
         aria-expanded={open}
         className={cn("relative grid size-9 place-items-center rounded-full transition hover:bg-track", open && "bg-track")}
       >
         <Bell size={16} />
-        {unread.length > 0 && <span className="absolute right-2 top-2 size-2 rounded-full bg-danger ring-2 ring-[var(--bg)]" />}
+        {count > 0 && <span className="absolute right-2 top-2 size-2 rounded-full bg-danger ring-2 ring-[var(--bg)]" />}
       </button>
       <Popover open={open} anchorRef={ref} onClose={() => setOpen(false)} align="right" className="max-h-none w-[min(390px,calc(100vw-24px))] rounded-[22px] p-0">
         <div className="flex items-center justify-between gap-2 px-4 pb-2 pt-3.5">
@@ -67,7 +71,7 @@ export function NotificationBell() {
             </button>
           </span>
         </div>
-        <div className="no-scrollbar flex gap-1 overflow-x-auto px-3 pb-2">
+        <FilterStrip>
           {FILTERS.map((f) => (
             <button
               key={f}
@@ -79,7 +83,7 @@ export function NotificationBell() {
               {f === "Unread" && unread.length > 0 && <span className="ml-1 opacity-70">{unread.length}</span>}
             </button>
           ))}
-        </div>
+        </FilterStrip>
         <ul className="max-h-[min(60vh,460px)] overflow-y-auto border-t border-line p-1.5">
           {shown.length === 0 && <li className="px-4 py-10 text-center text-sm text-ink-faint">{t("You're all caught up")}</li>}
           {shown.map((n) => {
@@ -122,6 +126,42 @@ export function NotificationBell() {
         </ul>
       </Popover>
     </>
+  );
+}
+
+// Filter pills with < > buttons, like the tab bar: arrows dim at either end
+function FilterStrip({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [edge, setEdge] = useState({ left: false, right: false });
+  const update = () => {
+    const el = ref.current;
+    if (el) setEdge({ left: el.scrollLeft > 2, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 2 });
+  };
+  useEffect(() => {
+    const el = ref.current!;
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const arrow = (dir: -1 | 1, enabled: boolean) => (
+    <button
+      type="button"
+      onClick={() => ref.current?.scrollBy({ left: dir * 160, behavior: "smooth" })}
+      disabled={!enabled}
+      aria-label={dir < 0 ? "Scroll filters left" : "Scroll filters right"}
+      className="grid size-7 shrink-0 place-items-center rounded-full text-ink-soft transition hover:bg-track hover:text-ink disabled:pointer-events-none disabled:opacity-25"
+    >
+      {dir < 0 ? <ChevronLeft size={15} /> : <ChevronRight size={15} />}
+    </button>
+  );
+  return (
+    <div className="flex items-center gap-1 px-2 pb-2">
+      {arrow(-1, edge.left)}
+      <div ref={ref} onScroll={update} className="no-scrollbar flex min-w-0 flex-1 gap-1 overflow-x-auto">
+        {children}
+      </div>
+      {arrow(1, edge.right)}
+    </div>
   );
 }
 

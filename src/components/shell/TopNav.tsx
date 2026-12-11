@@ -29,6 +29,7 @@ import {
   Scale,
   ShoppingBasket,
   SlidersHorizontal,
+  Trophy,
   Sun,
   Users,
   Wallet,
@@ -46,6 +47,8 @@ import { Modal } from "@/components/ui";
 import { useTranslation } from "@/i18n";
 import { LANGUAGES, type Lang } from "@/i18n/translations";
 import { NotificationBell } from "@/features/notifications/NotificationCenter";
+import { openBoard } from "@/features/friends/social";
+import { WelcomeButton } from "@/features/welcome/Welcome";
 
 export const TAB_ICONS: Record<string, LucideIcon> = {
   today: House,
@@ -310,9 +313,19 @@ function Launcher() {
           </div>
         )}
         {!editing && (
-          <Link href="/help" onClick={() => setOpen(false)} className="mt-2 flex items-center justify-center gap-1.5 rounded-xl border-t border-line pt-2.5 text-xs font-medium text-ink-soft hover:text-ink">
-            <LifeBuoy size={13} /> {t("Help")}
-          </Link>
+          <div className="mt-2 flex justify-center gap-5 border-t border-line pt-2.5 text-xs font-medium text-ink-soft">
+            <Link
+              href="/friends?view=leaderboard"
+              onClick={() => {
+                setOpen(false);
+                openBoard();
+              }} className="flex items-center gap-1.5 hover:text-ink">
+              <Trophy size={13} /> {t("Leaderboard")}
+            </Link>
+            <Link href="/help" onClick={() => setOpen(false)} className="flex items-center gap-1.5 hover:text-ink">
+              <LifeBuoy size={13} /> {t("Help")}
+            </Link>
+          </div>
         )}
       </Popover>
     </>
@@ -465,6 +478,7 @@ export function TopNav() {
             <BrandMark size={32} />
             <span className="hidden text-[15px] font-bold tracking-tight sm:inline">Neat Planner</span>
           </Link>
+          <WelcomeButton />
           {/* Right utilities share one pill, mirroring the logo pill */}
           <div className="glass ml-auto flex h-11 min-w-0 items-center gap-0.5 rounded-full p-1">
             <button

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Bell, Compass, LifeBuoy, Search, UserRound, type LucideIcon } from "lucide-react";
+import { ArrowRight, Bell, Compass, Gift, LifeBuoy, Search, ShieldCheck, Trophy, UserRound, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Card } from "@/components/ui";
 import { useTranslation } from "@/i18n";
@@ -20,7 +20,7 @@ const GUIDES: Guide[] = [
     points: [
       "The header has two rows. Row 1 holds the logo and one pill with currency, language, light/dark, notifications, sync status and your account. It slides away as you scroll down and returns when you scroll up; the tab row stays pinned.",
       "Row 2 is the tab bar. The < and > arrows scroll it when tabs don't fit; they dim at either end.",
-      "The 9-dot button at the far left opens All sections, a grid of every tab. Press Edit in its header to reorder tiles right there: drag a tile, or use its small arrows. Reset and Done sit in the header while editing.",
+      "The 9-dot button at the far left opens All sections, a grid of every tab, with shortcuts to Friends > Leaderboard and Help at the bottom. Press Edit in its header to reorder tiles right there: drag a tile, or use its small arrows. Reset and Done sit in the header while editing.",
       "The round sliders button at the far right opens Rearrange tabs: drag rows by the grip or use the up/down arrows. Reset default restores the original order.",
       "Your order is saved to your account and applies everywhere at once: the tab bar, the 9-dot grid and the phone dock.",
       "On phones a floating dock shows your first four tabs; More opens the rest, plus Rearrange tabs.",
@@ -35,7 +35,7 @@ const GUIDES: Guide[] = [
     points: [
       "The bell in the header shows a red dot when something is unread. Open it to see everything in one list.",
       "It gathers reminders, messages from friends, trip proposals, trips starting within 2 days, calendar events and tasks due today or tomorrow, today's workouts, bills due within 2 days, and grocery lists with items left to buy.",
-      "Filter by All, Unread, Reminders, Messages, Trips, Schedule or Bills. Mark all read and Clear work on what you see.",
+      "Filter by All, Unread, Reminders, Messages, Trips, Schedule or Bills; use the < > arrows beside the filters to scroll them. Mark all read and Clear work on what you see.",
       "Each item can be opened (jumps to its tab), marked done where that makes sense, snoozed or dismissed.",
       "New alerts pop up as toasts at the bottom right on desktop and as a banner at the top on phones, with Mark done, Snooze 10m and Open.",
       "Turn on desktop notifications in the Reminders card to get system alerts when a reminder fires. Read and dismissed items sync with your account.",
@@ -46,10 +46,12 @@ const GUIDES: Guide[] = [
     cat: "Basics",
     title: "Account, sync & data",
     icon: UserRound,
-    keywords: "sign in login supabase sync offline guest view mode danger zone delete export theme language currency",
+    keywords: "sign in login supabase sync offline guest view mode danger zone delete export theme language currency timer time inactive idle auto logout",
     points: [
       "Use the planner as a guest (saved on this device) or sign in to sync everything to your account. The sync badge shows saving, synced or offline.",
       "Account settings include view modes and a Danger zone for clearing data.",
+      "Your Profile shows your live time on Neat Planner under your name. It's the same timer the Leaderboard shows, and it picks up from your saved total each time you sign in.",
+      "After 6 minutes with no mouse, keyboard, touch or scroll activity, the timer pauses and a banner counts down 60 seconds. Press Stay logged in (or just move) to continue; otherwise you're signed out at 7 minutes, with your time saved first.",
       "Light/dark mode and your theme are kept across sign in and sign out. Pick a theme from the footer.",
       "Switch language (10 languages) and currency (INR / USD with a live rate) from the header pill.",
     ],
@@ -185,6 +187,53 @@ const GUIDES: Guide[] = [
     ],
   },
 ];
+
+GUIDES.push(
+  {
+    id: "leaderboard",
+    cat: "Tabs",
+    title: "Leaderboard",
+    href: "/friends?view=leaderboard",
+    icon: Trophy,
+    keywords: "leaderboard ranking rank top 100 global friends active time podium timer refresh",
+    points: [
+      "Open it from the Leaderboard button beside the Friends title (or from the 9-dot grid). It replaces the chat panel; pick any friend to go back to chatting. On phones it opens full screen with a back button.",
+      "Ranks are by active time: one universal timer counts while you're signed in, the tab is visible and you're active. It's saved every minute, when you leave the tab and before you sign out.",
+      "The top shows your live total time (seconds up to years, e.g. 2h 30m 05s), your Global rank and your Friends rank side by side. Refresh saves your latest seconds, then reloads both lists.",
+      "Global shows the top 100 with a podium for the top three. Friends ranks you against your friends and anyone you've messaged. Your row is highlighted and ticks live. Switching between them never resets your time.",
+      "After 7 minutes of inactivity you're signed out automatically, so idle time can't climb the board.",
+      "Guests see a sign-in prompt; time is only counted for signed-in accounts.",
+    ],
+  },
+  {
+    id: "invite",
+    cat: "Basics",
+    title: "Invite friends",
+    icon: Gift,
+    keywords: "invite referral refer link code share whatsapp email joined",
+    points: [
+      "Open Invite friends from the banner under the Friends tab, from your Profile (below desktop notifications), or from Invite in the footer.",
+      "Signed in, you get a personal link with your code. Copy it in one tap or share it on WhatsApp or by email.",
+      "When someone opens your link, the code is remembered for 7 days, even through Google sign-in. When they create an account, they count as invited by you.",
+      "The modal shows how many friends joined and lists each one with their name, email and join date.",
+      "You can't claim your own link, and each new account can only be claimed once.",
+    ],
+  },
+  {
+    id: "security",
+    cat: "Basics",
+    title: "Security & privacy",
+    icon: ShieldCheck,
+    keywords: "security privacy tab lock another tab single tab rls isolation encryption upload file safe inactivity logout",
+    points: [
+      "Only one Neat Planner tab can be active per browser. A second tab shows a lock screen; press Use Neat Planner here to move there, and the other tab saves its work and locks. Other browsers and private windows are separate.",
+      "Signing in, out or switching account in one tab updates the others, so one account's data never writes over another's.",
+      "Your data is stored in your Supabase account behind row-level security: each row can only be read or written by its owner, over encrypted HTTPS.",
+      "Uploads are checked first. Images must be PNG, JPEG, WebP or GIF and are re-encoded, which removes hidden metadata. Task attachments accept PDF, images, TXT, CSV, XLSX and DOCX up to 2 MB. SVG, HTML and scripts are always refused.",
+      "Signed-in sessions end after 7 minutes of inactivity, after a 60-second warning.",
+    ],
+  },
+);
 
 const CATS = ["All", "Basics", "Tabs"] as const;
 

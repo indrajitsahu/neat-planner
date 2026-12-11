@@ -105,6 +105,7 @@ function ImportPane({ onDone }: { onDone: () => void }) {
 
   const onFile = async (file: File) => {
     setError("");
+    if (!/\.(xlsx|xls|csv)$/i.test(file.name) || file.size > 5 * 1024 * 1024) return setError("Use an .xlsx, .xls or .csv file under 5 MB.");
     try {
       const XLSX = await import("xlsx");
       const isCsv = /\.csv$/i.test(file.name) || file.type === "text/csv";

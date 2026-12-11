@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { sanitizeUrl } from "@/lib/security";
 
 // Illustrated preset covers: sky gradient, a sun and layered ridges. Artwork colours are fixed on purpose.
 type Scene = { sky: [string, string]; sun: string; ridges: string[]; water?: string; label: string };
@@ -23,7 +24,7 @@ const RIDGES = [
 
 export function Cover({ value, className }: { value?: string; className?: string }) {
   if (value && /^(data:|https?:)/.test(value))
-    return <img src={value} alt="" className={cn("size-full object-cover", className)} draggable={false} />;
+    return <img src={sanitizeUrl(value) || undefined} alt="" className={cn("size-full object-cover", className)} draggable={false} />;
   const s = COVERS[value ?? ""] ?? COVERS.alps;
   const id = `cv-${value ?? "alps"}`;
   const ridges = s.ridges.length === 1 ? [s.ridges[0]] : s.ridges;

@@ -12,9 +12,10 @@ import { dueLabel, relativeTime, repeatLabel } from "@/lib/tasks";
 import { ReminderPicker, reminderLabel, useItemReminder } from "@/features/reminders/Reminders";
 import type { Attachment, TaskRepeat, WorkTask } from "@/lib/types";
 import { cn, uid } from "@/lib/utils";
+import { MAX_ATTACHMENT_BYTES, validateAttachmentFile } from "@/lib/security";
 import { useTranslation } from "@/i18n";
 
-const MAX_FILE = 1024 * 1024; // 1 MB per file after compression keeps the synced row small
+const MAX_FILE = MAX_ATTACHMENT_BYTES; // 2 MB per file after compression keeps the synced row small
 
 
 const fileSize = (b: number) => (b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`);
@@ -425,11 +426,18 @@ function Files({ task, onPatch }: OptionProps) {
     setError("");
     const added: Attachment[] = [];
     for (const file of Array.from(list ?? [])) {
-      const isImage = file.type.startsWith("image/") && file.type !== "image/gif" && file.type !== "image/svg+xml";
-      const data = isImage ? (await compressImage(file)).src : await readAsDataURL(file);
+      try {
+        validateAttachmentFile(file);
+      } catch (err) {
+        setError((err as Error).message);
+        continue;
+      }
+      const isImage = file.type.startsWith("image/") && file.type !== "image/gif";
+      const data = isImage ? (await compressImage(file).catch(() => null))?.src : await readAsDataURL(file);
+      if (!data) continue;
       const size = Math.round((data.length - data.indexOf(",") - 1) * 0.75);
       if (size > MAX_FILE) {
-        setError(`${file.name} is over 1 MB. Try a smaller file.`);
+        setError(`${file.name} is over 2 MB. Try a smaller file.`);
         continue;
       }
       added.push({ id: uid(), name: file.name, type: isImage ? data.slice(5, data.indexOf(";")) : file.type, size, data });
@@ -440,7 +448,7 @@ function Files({ task, onPatch }: OptionProps) {
   return (
     <div className="rounded-2xl bg-track/60 p-1">
       <OptionRow icon={<Paperclip size={17} />} label="Add file" onClick={() => input.current?.click()} />
-      <input ref={input} type="file" multiple hidden onChange={(e) => (add(e.target.files), (e.target.value = ""))} />
+      <input ref={input} type="file" multiple hidden accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.txt,.csv,.xlsx,.docx" onChange={(e) => (add(e.target.files), (e.target.value = ""))} />
       {error && <p className="px-3 pb-2 text-xs text-danger">{error}</p>}
       {files.map((f) => (
         <div key={f.id} className="flex items-center gap-2.5 rounded-xl px-3 py-2">
@@ -456,7 +464,7 @@ function Files({ task, onPatch }: OptionProps) {
             <span className="block truncate text-sm">{f.name}</span>
             <span className="text-[11px] text-ink-faint">{fileSize(f.size)}</span>
           </span>
-          <a href={f.data} download={f.name} aria-label={`Download ${f.name}`} className="grid size-7 place-items-center rounded-full text-ink-faint hover:text-ink">
+          <a href={f.data} download={f.name} rel="noopener noreferrer" aria-label={`Download ${f.name}`} className="grid size-7 place-items-center rounded-full text-ink-faint hover:text-ink">
             <Download size={15} />
           </a>
           <button

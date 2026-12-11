@@ -12,6 +12,12 @@ import { Footer } from "./Footer";
 import { ReminderEngine } from "@/features/reminders/Reminders";
 import { DeleteTaskDialog } from "@/features/work/TaskDetail";
 import { Toaster } from "@/features/notifications/NotificationCenter";
+import { InviteModal } from "@/features/friends/InviteModal";
+import { UsageTracker } from "@/features/friends/social";
+import { SessionGuard } from "@/components/SessionGuard";
+import { IdleGuard } from "@/components/IdleGuard";
+import { Flash } from "@/components/Flash";
+import { WelcomeModal } from "@/features/welcome/Welcome";
 import { SHELL, cn } from "@/lib/utils";
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -56,6 +62,12 @@ export function AppShell({ children }: { children: ReactNode }) {
       <Footer />
       {hydrated && <ReminderEngine />}
       {hydrated && <Toaster />}
+      {hydrated && <UsageTracker />}
+      {hydrated && <IdleGuard />}
+      <SessionGuard />
+      <Flash />
+      <WelcomeModal />
+      <InviteModal />
       <DeleteTaskDialog />
     </div>
   );

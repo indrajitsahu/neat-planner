@@ -29,6 +29,7 @@ import type { PaperTheme } from "@/lib/types";
 import { RowMenu } from "@/components/ui";
 import { Select } from "@/components/Select";
 import { compressImage, NoteImages } from "./NoteImages";
+import { sanitizeHtml } from "@/lib/security";
 import { uid } from "@/lib/utils";
 
 type Mode = "type" | "pencil" | "marker" | "eraser";
@@ -70,7 +71,9 @@ export function PageEditor({ pageId }: { pageId: string }) {
   const insertImage = async (file: File) => {
     const paper = paperRef.current;
     if (!paper) return;
-    const { src, ratio } = await compressImage(file);
+    const img = await compressImage(file).catch(() => null);
+    if (!img) return;
+    const { src, ratio } = img;
     const W = paper.clientWidth;
     const w = Math.min(0.6, 320 / W);
     // Drop it into the visible part of the paper
@@ -129,7 +132,7 @@ export function PageEditor({ pageId }: { pageId: string }) {
 
   useEffect(() => {
     const el = editorRef.current!;
-    el.innerHTML = htmlRef.current;
+    el.innerHTML = sanitizeHtml(htmlRef.current);
     setEmpty(isEmpty(el));
     return () => {
       // Flush a pending save when switching pages

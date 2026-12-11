@@ -3,12 +3,21 @@
 import type { RefObject } from "react";
 import { Check, Trash2 } from "lucide-react";
 import type { NoteImage } from "@/lib/types";
+import { sanitizeUrl, validateImageFile } from "@/lib/security";
+import { flash } from "@/components/Flash";
 import { TransformBox } from "@/components/TransformBox";
 
 const MAX_SIDE = 900;
 
 // Downscale before storing so pages stay small in localStorage and the synced row
+// Every image upload passes through here: unsafe types are refused (with a message) before decoding
 export async function compressImage(file: File): Promise<{ src: string; ratio: number }> {
+  try {
+    validateImageFile(file);
+  } catch (err) {
+    flash((err as Error).message);
+    throw err;
+  }
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();
@@ -76,7 +85,7 @@ export function NoteImages({
           }
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={im.src} alt="" draggable={false} className="size-full rounded-[3px] object-fill" />
+          <img src={sanitizeUrl(im.src) || undefined} alt="" draggable={false} className="size-full rounded-[3px] object-fill" />
         </TransformBox>
       ))}
     </div>

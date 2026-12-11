@@ -7,6 +7,7 @@ import { usePlanner } from "@/store";
 import { fmt, formatTime, todayISO } from "@/lib/date";
 import type { DmAttachment, ISODate } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { sanitizeUrl, validateImageFile } from "@/lib/security";
 import { Field, PrimaryButton, inputCls } from "@/components/ui";
 import { useTranslation } from "@/i18n";
 import { reminderLabel } from "@/features/reminders/Reminders";
@@ -15,7 +16,7 @@ import { CoverPicker } from "@/features/travel/shared";
 
 // Images only: scaled to 900px wide and re-encoded until the data URL is under ~400 KB
 export async function compressPhoto(file: File): Promise<string> {
-  if (!file.type.startsWith("image/")) throw new Error("Only photos can be shared");
+  validateImageFile(file);
   const img = await createImageBitmap(file);
   const scale = Math.min(1, 900 / img.width);
   const canvas = document.createElement("canvas");
@@ -43,13 +44,13 @@ export function AttachmentCard({ a, mine, onPatch }: { a: DmAttachment; mine: bo
     return (
       <>
         <button type="button" onClick={() => setZoom(true)} aria-label="Open photo" className="block overflow-hidden rounded-2xl border border-line">
-          <img src={a.dataUrl} alt={a.caption ?? "Shared photo"} className="max-h-60 w-56 max-w-full object-cover" />
+          <img src={sanitizeUrl(a.dataUrl)} alt={a.caption ?? "Shared photo"} className="max-h-60 w-56 max-w-full object-cover" />
           {a.caption && <span className="block bg-glass-strong px-3 py-1.5 text-left text-[13px]">{a.caption}</span>}
         </button>
         {zoom &&
           createPortal(
             <div role="dialog" aria-label="Photo" className="fixed inset-0 z-[90] grid place-items-center bg-black/80 p-6" onClick={() => setZoom(false)}>
-              <img src={a.dataUrl} alt={a.caption ?? ""} className="max-h-full max-w-full rounded-2xl shadow-2xl" />
+              <img src={sanitizeUrl(a.dataUrl)} alt={a.caption ?? ""} className="max-h-full max-w-full rounded-2xl shadow-2xl" />
               <button type="button" aria-label="Close" className="absolute right-4 top-4 grid size-10 place-items-center rounded-full bg-white/15 text-white">
                 <X size={18} />
               </button>

@@ -85,7 +85,9 @@ export function CoverPicker({ value, onChange }: { value?: string; onChange: (v:
           className="sr-only"
           onChange={async (e) => {
             const f = e.target.files?.[0];
-            if (f) onChange((await compressImage(f)).src);
+            e.target.value = "";
+            const img = f && (await compressImage(f).catch(() => null));
+            if (img) onChange(img.src);
           }}
         />
       </label>

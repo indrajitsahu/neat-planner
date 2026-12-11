@@ -7,6 +7,9 @@ import { getSupabase } from "@/lib/supabase/client";
 import { displayName, useSync } from "@/lib/sync";
 import type { DirectMessage, DmAttachment, TravelFriend, Trip, TripMessage, TripPlan } from "@/lib/types";
 import { uid } from "@/lib/utils";
+import { LIMITS, sanitizeText } from "@/lib/security";
+
+const clean = <T extends { text?: string }>(b: T): T => (b.text === undefined ? b : { ...b, text: sanitizeText(b.text, LIMITS.message) });
 
 // Shared trips live in public.travel_trips (one row per trip: { trip, plans } as jsonb),
 // members in public.travel_members (by email) and chat in public.travel_messages.
@@ -70,7 +73,8 @@ export function tripActions(b: TripBundle) {
         ? saveShared(b.trip, b.plans.some((p) => p.id === plan.id) ? b.plans.map((p) => (p.id === plan.id ? plan : p)) : [...b.plans, plan])
         : local.upsertPlan(plan),
     deletePlan: (id: string) => (b.cloud ? saveShared(b.trip, b.plans.filter((p) => p.id !== id)) : local.deletePlan(id)),
-    send: async (body: Pick<TripMessage, "text" | "proposal">) => {
+    send: async (raw: Pick<TripMessage, "text" | "proposal">) => {
+      const body = clean(raw);
       if (!b.cloud) return local.addTripMessage({ id: uid(), tripId: b.trip.id, authorId: "me", authorName: "You", at: Date.now(), ...body });
       const user = me();
       if (!user) return;
@@ -113,7 +117,7 @@ export async function shareTrip(b: TripBundle, email: string) {
     if (error) throw error;
     usePlanner.getState().deleteTrip(b.trip.id);
   }
-  const { error } = await client.from("travel_members").insert({ trip_id: id, email: email.trim().toLowerCase() });
+  const { error } = await client.from("travel_members").insert({ trip_id: id, email: sanitizeText(email, LIMITS.email).trim().toLowerCase() });
   if (error && error.code !== "23505") throw error; // already invited is fine
   await loadSharedTrips();
   return id;
@@ -195,13 +199,15 @@ export function inboxActions() {
   const local = usePlanner.getState();
   const user = me();
   return {
-    addFriend: async (f: TravelFriend) => {
+    addFriend: async (raw: TravelFriend) => {
+      const f = { ...raw, email: sanitizeText(raw.email, LIMITS.email).trim().toLowerCase(), nickname: raw.nickname && sanitizeText(raw.nickname, LIMITS.name) };
       if (!user) return local.addFriend(f);
       const { error } = await sb()!.from("travel_friends").upsert({ owner_id: user.id, email: f.email, nickname: f.nickname ?? null });
       if (error) throw error;
       useTravelCloud.setState((s) => ({ friends: [...s.friends.filter((x) => x.email !== f.email), f] }));
     },
-    send: async (email: string, { attachment, ...body }: Pick<DirectMessage, "text" | "proposal" | "attachment">) => {
+    send: async (email: string, { attachment, ...raw }: Pick<DirectMessage, "text" | "proposal" | "attachment">) => {
+      const body = clean(raw);
       if (!user) return local.addDirectMessage({ id: uid(), friendEmail: email, fromMe: true, authorName: "You", at: Date.now(), ...body, attachment });
       const { data, error } = await sb()!
         .from("travel_direct_messages")

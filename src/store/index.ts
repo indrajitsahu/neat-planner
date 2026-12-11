@@ -8,6 +8,7 @@ import { nextOccurrence } from "@/lib/tasks";
 import { RESTOCK_LIST_ID, phase3Actions, type Phase3Actions } from "./phase3";
 import { addDays, todayISO } from "@/lib/date";
 import { uid } from "@/lib/utils";
+import { LIMITS, sanitizeText } from "@/lib/security";
 import { DEFAULT_PALETTE } from "@/lib/themes";
 import type {
   CalendarEvent,
@@ -174,8 +175,15 @@ export const usePlanner = create<PlannerStore>()(
         set((s) => ({ dayMeta: { ...s.dayMeta, [date]: { ...s.dayMeta[date], ...patch } } })),
 
       addTask: (task) =>
-        set((s) => ({ tasks: [...s.tasks, { ...task, id: uid(), done: false, createdAt: Date.now() }] })),
-      updateTask: (id, patch) => set((s) => ({ tasks: patchById(s.tasks, id, patch) })),
+        set((s) => ({ tasks: [...s.tasks, { ...task, title: sanitizeText(task.title, LIMITS.title), id: uid(), done: false, createdAt: Date.now() }] })),
+      updateTask: (id, patch) =>
+        set((s) => ({
+          tasks: patchById(s.tasks, id, {
+            ...patch,
+            ...(patch.title !== undefined && { title: sanitizeText(patch.title, LIMITS.title) }),
+            ...(patch.note !== undefined && { note: sanitizeText(patch.note, LIMITS.note) }),
+          }),
+        })),
       toggleTask: (id) =>
         set((s) => {
           const t = s.tasks.find((x) => x.id === id);
@@ -348,7 +356,7 @@ export const usePlanner = create<PlannerStore>()(
           tripPlans: s.tripPlans.some((p) => p.id === plan.id) ? s.tripPlans.map((p) => (p.id === plan.id ? plan : p)) : [...s.tripPlans, plan],
         })),
       deletePlan: (id) => set((s) => ({ tripPlans: s.tripPlans.filter((p) => p.id !== id) })),
-      addTripMessage: (m) => set((s) => ({ tripMessages: [...s.tripMessages, m] })),
+      addTripMessage: (m) => set((s) => ({ tripMessages: [...s.tripMessages, { ...m, text: m.text && sanitizeText(m.text, LIMITS.message) }] })),
       updateTripMessage: (id, patch) => set((s) => ({ tripMessages: patchById(s.tripMessages, id, patch) })),
       loadSampleTrips: () =>
         set((s) => {
@@ -361,7 +369,10 @@ export const usePlanner = create<PlannerStore>()(
             ...(s.travelFriends.length ? {} : { travelFriends: seed.travelFriends, directMessages: seed.directMessages }),
           };
         }),
-      addFriend: (f) => set((s) => ({ travelFriends: [...s.travelFriends.filter((x) => x.email !== f.email), f] })),
+      addFriend: (raw) => {
+        const f = { ...raw, email: sanitizeText(raw.email, LIMITS.email).trim().toLowerCase(), nickname: raw.nickname && sanitizeText(raw.nickname, LIMITS.name) };
+        set((s) => ({ travelFriends: [...s.travelFriends.filter((x) => x.email !== f.email), f] }));
+      },
       addDirectMessage: (m) => set((s) => ({ directMessages: [...s.directMessages, m] })),
       updateDirectMessage: (id, patch) => set((s) => ({ directMessages: patchById(s.directMessages, id, patch) })),
       toggleReminder: (id, date) =>

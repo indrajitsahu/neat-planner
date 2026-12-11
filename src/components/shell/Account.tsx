@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Cloud, CloudOff, HardDrive, LoaderCircle, LogIn, LogOut, PenLine, UserRound } from "lucide-react";
+import { ChevronRight, Clock3, Cloud, CloudOff, Gift, HardDrive, LoaderCircle, LogIn, LogOut, PenLine, UserRound } from "lucide-react";
 import { usePlanner } from "@/store";
 import { displayName, setViewMode, signOut, useSync, wipeAccountData, type SyncStatus } from "@/lib/sync";
 import { getSupabase } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import { NotificationsToggle } from "@/features/reminders/Reminders";
+import { openInvite, useShellUI } from "@/features/friends/social";
+import { LIMITS, sanitizeText, sanitizeUrl } from "@/lib/security";
+import { formatUniversalTime, useUsageStore } from "@/lib/usage";
 import { Field, Modal, PrimaryButton, Segmented, inputCls } from "@/components/ui";
 
 const BADGE: Record<SyncStatus, { label: string; icon: typeof Cloud; title: string }> = {
@@ -37,7 +40,8 @@ export function SyncBadge() {
 export function AccountButton() {
   const user = useSync((s) => s.user);
   const enabled = useSync((s) => s.enabled);
-  const [authOpen, setAuthOpen] = useState(false);
+  const authOpen = useShellUI((s) => s.signIn);
+  const setAuthOpen = (signIn: boolean) => useShellUI.setState({ signIn });
   const [profileOpen, setProfileOpen] = useState(false);
   const [authError, setAuthError] = useState("");
 
@@ -62,7 +66,7 @@ export function AccountButton() {
           onClick={() => setProfileOpen(true)}
           className="glass-strong grid size-9 place-items-center overflow-hidden rounded-full text-ink-soft hover:text-ink"
         >
-          {avatar ? <img src={avatar} alt="" referrerPolicy="no-referrer" className="size-full object-cover" /> : <UserRound size={17} />}
+          {avatar ? <img src={sanitizeUrl(avatar) || undefined} alt="" referrerPolicy="no-referrer" className="size-full object-cover" /> : <UserRound size={17} />}
         </button>
       ) : (
         <>
@@ -78,7 +82,7 @@ export function AccountButton() {
             <button
               type="button"
               onClick={() => setAuthOpen(true)}
-              className="flex h-9 items-center gap-1.5 rounded-full bg-inverse px-3.5 text-[13px] font-semibold text-on-inverse"
+              className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-inverse px-3 text-[13px] font-semibold text-on-inverse"
             >
               <LogIn size={14} /> Sign in
             </button>
@@ -242,6 +246,7 @@ function ProfileTab({ onSignIn, onClose }: { onSignIn: () => void; onClose: () =
       <div className="space-y-3 text-sm text-ink-soft">
         <p>You are using Neat Planner as a guest. Everything is saved in this browser only.</p>
         <NotificationsToggle />
+        <InviteRow onOpen={onClose} />
         {enabled && (
           <PrimaryButton onClick={onSignIn}>
             <span className="flex items-center justify-center gap-2">
@@ -259,7 +264,7 @@ function ProfileTab({ onSignIn, onClose }: { onSignIn: () => void; onClose: () =
       className="space-y-3"
       onSubmit={async (e) => {
         e.preventDefault();
-        const display_name = String(new FormData(e.currentTarget).get("name")).trim();
+        const display_name = sanitizeText(String(new FormData(e.currentTarget).get("name")), LIMITS.name).trim();
         const { error } = await getSupabase()!.auth.updateUser({ data: { display_name } });
         setSaved(error ? error.message : "Saved");
       }}
@@ -280,6 +285,7 @@ function ProfileTab({ onSignIn, onClose }: { onSignIn: () => void; onClose: () =
               );
             })()}
           </p>
+          <UsageLine />
         </div>
       </div>
       <Field label="Display name">
@@ -289,6 +295,7 @@ function ProfileTab({ onSignIn, onClose }: { onSignIn: () => void; onClose: () =
         <input value={user.email ?? ""} readOnly className={cn(inputCls, "text-ink-soft")} />
       </Field>
       <NotificationsToggle />
+      <InviteRow onOpen={onClose} />
       <div className="flex items-center gap-2 pt-1">
         <button type="submit" className="h-10 rounded-xl bg-inverse px-4 text-sm font-semibold text-on-inverse">
           Save
@@ -430,5 +437,37 @@ function GoogleMark() {
       <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2c-2 1.5-4.5 2.4-7.2 2.4-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" />
       <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" />
     </svg>
+  );
+}
+
+function InviteRow({ onOpen }: { onOpen: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        onOpen();
+        openInvite();
+      }}
+      className="flex w-full items-center gap-3 rounded-2xl border border-line bg-track/50 px-3 py-2.5 text-left transition hover:bg-track"
+    >
+      <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-accent/15 text-accent">
+        <Gift size={16} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-semibold text-ink">Invite friends</span>
+        <span className="block text-xs text-ink-soft">Share your link and see who joined</span>
+      </span>
+      <ChevronRight size={16} className="text-ink-faint" />
+    </button>
+  );
+}
+
+// Same live value as the Leaderboard: both read the one usage store
+function UsageLine() {
+  const { isLoaded, liveTotalSeconds } = useUsageStore();
+  return (
+    <p className="mt-0.5 flex items-center gap-1.5 text-xs text-ink-soft">
+      <Clock3 size={12} /> Time on Neat Planner: <span className="tabular-nums">{isLoaded ? formatUniversalTime(liveTotalSeconds) : "..."}</span>
+    </p>
   );
 }

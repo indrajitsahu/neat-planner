@@ -10,6 +10,7 @@ import { site } from "@/config/site";
 import { SHELL, cn } from "@/lib/utils";
 import { Modal } from "@/components/ui";
 import { useTranslation } from "@/i18n";
+import { openInvite } from "@/features/friends/social";
 
 type Legal = "Privacy" | "Security" | "Terms";
 
@@ -58,6 +59,9 @@ export function Footer() {
               {t(l)}
             </button>
           ))}
+          <button type="button" onClick={openInvite} className="font-medium text-accent transition hover:brightness-110">
+            {t("Invite")}
+          </button>
         </div>
         <p className="flex flex-col items-center gap-1 text-[11px] text-ink-faint sm:order-last sm:w-full sm:flex-row sm:gap-3">
           <span>
@@ -273,6 +277,7 @@ function BackupButtons() {
   };
 
   const restore = async (file: File) => {
+    if (!/\.json$/i.test(file.name) || file.size > 20 * 1024 * 1024) return setStatus("Choose a .json backup file.");
     try {
       const text = await file.text();
       if (!JSON.parse(text)?.state) throw new Error("not a backup");

@@ -1,8 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { assertAllowedOrigin, withCors } from "@/lib/origin";
 
 export async function proxy(request: NextRequest) {
   const url = request.nextUrl;
+
+  // API routes: only allow-listed origins, no wildcard CORS, and no session work
+  if (url.pathname.startsWith("/api/")) return assertAllowedOrigin(request) ?? withCors(request, NextResponse.next());
 
   // If the callback URL is not on Supabase's allow-list, Google returns to the Site URL with ?code=
   // instead. Send that code to the callback so it is never lost by a page redirect.
@@ -36,5 +40,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|api/|auth/|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
+  matcher: ["/((?!_next/static|_next/image|auth/|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
 };

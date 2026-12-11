@@ -29,6 +29,7 @@ import { usePlanner } from "@/store";
 import { Popover } from "@/components/Select";
 import { TransformBox } from "@/components/TransformBox";
 import { compressImage } from "./NoteImages";
+import { sanitizeStickerSrc, sanitizeUrl } from "@/lib/security";
 import type { BoardItem, BoardItemKind, VisionBoard } from "@/lib/types";
 import { cn, uid } from "@/lib/utils";
 
@@ -96,7 +97,7 @@ function ItemView({ item, W, editing, onText }: { item: BoardItem; W: number; ed
           )}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={item.src} alt="" draggable={false} className="size-full object-cover" />
+          <img src={sanitizeUrl(item.src) || undefined} alt="" draggable={false} className="size-full object-cover" />
         </div>
       );
     case "sticker":
@@ -108,7 +109,7 @@ function ItemView({ item, W, editing, onText }: { item: BoardItem; W: number; ed
           </div>
         );
       // eslint-disable-next-line @next/next/no-img-element
-      return <img src={item.src} alt="" draggable={false} className="size-full object-contain drop-shadow" />;
+      return <img src={sanitizeStickerSrc(item.src) || undefined} alt="" draggable={false} className="size-full object-contain drop-shadow" />;
     case "text": {
       const style: React.CSSProperties = {
         fontFamily: FONTS[item.font ?? "serif"],
@@ -266,8 +267,9 @@ function Board({ board, onSwitch, onExit }: { board: VisionBoard; onSwitch: (id:
   // Photos come from the picker, drag and drop, or paste. Items are added one by one, so read the latest board each time
   const addPhoto = async (files: FileList | File[] | null, at?: { x: number; y: number }) => {
     for (const f of Array.from(files ?? [])) {
-      if (!f.type.startsWith("image/")) continue;
-      const { src, ratio } = await compressImage(f);
+      const img = await compressImage(f).catch(() => null);
+      if (!img) continue;
+      const { src, ratio } = img;
       // Polaroid padding is 5% sides, 5% top, 16% bottom of the frame width
       addRef.current("photo", { src, height: DEFAULTS.photo.width! * (ratio * 0.9 + 0.21) }, at);
     }
